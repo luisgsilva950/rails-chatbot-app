@@ -30,6 +30,14 @@
 
 /public/assets
 
+# JavaScript dependencies and reproducible esbuild output.
+/node_modules/
+/app/assets/builds/*
+!/app/assets/builds/.keep
+
+# Browser screenshots from failed system specs.
+/tmp/screenshots/
+
 # Ignore key files for decrypting credentials and more.
 /config/*.key
 

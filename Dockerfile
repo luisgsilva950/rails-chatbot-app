@@ -8,7 +8,17 @@
 # For a containerized dev environment, see Dev Containers: https://guides.rubyonrails.org/getting_started_with_devcontainer.html
 
 # Make sure RUBY_VERSION matches the Ruby version in .ruby-version
-ARG RUBY_VERSION=3.4.2
+ARG RUBY_VERSION=3.4.13
+ARG NODE_VERSION=24.22.3
+
+# Compile the assistant-ui client separately; Node is not needed at runtime.
+FROM docker.io/library/node:$NODE_VERSION-bookworm-slim AS javascript
+WORKDIR /rails
+COPY package.json package-lock.json tsconfig.json ./
+RUN npm ci
+COPY app/javascript ./app/javascript
+RUN NODE_ENV=production npm run build
+
 FROM docker.io/library/ruby:$RUBY_VERSION-slim AS base
 
 # Rails app lives here
@@ -24,7 +34,7 @@ RUN apt-get update -qq && \
 ENV RAILS_ENV="production" \
     BUNDLE_DEPLOYMENT="1" \
     BUNDLE_PATH="/usr/local/bundle" \
-    BUNDLE_WITHOUT="development" \
+    BUNDLE_WITHOUT="development:test" \
     LD_PRELOAD="/usr/local/lib/libjemalloc.so"
 
 # Throw-away build stage to reduce size of final image
@@ -46,13 +56,14 @@ RUN bundle install && \
 
 # Copy application code
 COPY . .
+COPY --from=javascript /rails/app/assets/builds ./app/assets/builds
 
 # Precompile bootsnap code for faster boot times.
 # -j 1 disable parallel compilation to avoid a QEMU bug: https://github.com/rails/bootsnap/issues/495
 RUN bundle exec bootsnap precompile -j 1 app/ lib/
 
 # Precompiling assets for production without requiring secret RAILS_MASTER_KEY
-RUN SECRET_KEY_BASE_DUMMY=1 ./bin/rails assets:precompile
+RUN SKIP_JS_BUILD=1 SECRET_KEY_BASE_DUMMY=1 ./bin/rails assets:precompile
 
 
 

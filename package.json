@@ -1,0 +1,35 @@
+{
+  "name": "rails-chatbot-app",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "esbuild app/javascript/application.tsx --bundle --format=esm --target=es2022 --outdir=app/assets/builds --minify --define:process.env.NODE_ENV='\"production\"'",
+    "build:watch": "esbuild app/javascript/application.tsx --bundle --format=esm --target=es2022 --outdir=app/assets/builds --sourcemap --watch=forever",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@ag-ui/client": "1.0.5",
+    "@assistant-ui/generative-ui": "0.0.13",
+    "@assistant-ui/react": "0.15.38",
+    "@assistant-ui/react-ag-ui": "0.1.13",
+    "@hotwired/turbo-rails": "8.0.23",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.13",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
+    "jsdom": "31.0.1",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

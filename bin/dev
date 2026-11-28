@@ -1,2 +1,30 @@
 #!/usr/bin/env ruby
-exec "./bin/rails", "server", *ARGV
+
+Dir.chdir File.expand_path("..", __dir__)
+system("npm", "run", "build", exception: true)
+
+# Keep the asset watcher and Puma together, including their child processes.
+children = [
+  spawn("npm", "run", "build:watch", pgroup: true),
+  spawn("./bin/rails", "server", *ARGV, pgroup: true)
+]
+stop = proc do
+  children.each do |pid|
+    Process.kill("TERM", -pid)
+  rescue Errno::ESRCH
+    # A process may already have exited before its sibling is stopped.
+  end
+end
+%w[INT TERM].each { |signal| Signal.trap(signal, &stop) }
+
+begin
+  _, status = Process.wait2
+  exit(status.exitstatus || 1)
+ensure
+  stop.call
+  children.each do |pid|
+    Process.wait(pid)
+  rescue Errno::ECHILD
+    # Process.wait2 already collected the first process to finish.
+  end
+end

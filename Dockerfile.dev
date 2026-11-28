@@ -1,11 +1,18 @@
 # syntax=docker/dockerfile:1
-# Dockerfile para ambiente de desenvolvimento
+# Development image with the same Ruby and Node versions used in CI.
 
-ARG RUBY_VERSION=3.4.2
+ARG RUBY_VERSION=3.4.13
+ARG NODE_VERSION=24.22.3
+FROM docker.io/library/node:$NODE_VERSION-bookworm-slim AS node
 FROM docker.io/library/ruby:$RUBY_VERSION-slim
 
 # App lives here
 WORKDIR /rails
+
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
+    ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
 # Install base packages and build dependencies for dev
 RUN apt-get update -qq && \
@@ -27,10 +34,12 @@ ENV RAILS_ENV="development" \
 # Install gems first (leverage cache)
 COPY Gemfile Gemfile.lock ./
 RUN bundle install
+COPY package.json package-lock.json ./
+RUN npm ci
 
 # Copy app code (overlaid by volume in compose)
 COPY . .
 
 EXPOSE 3000
 
-CMD ["bin/rails", "server", "-b", "0.0.0.0", "-p", "3000"]
+CMD ["bin/dev", "-b", "0.0.0.0", "-p", "3000"]

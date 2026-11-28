@@ -22,7 +22,7 @@ jobs:
         run: bin/brakeman --no-pager
 
       - name: Scan for known security vulnerabilities in gems used
-        run: bin/bundler-audit
+        run: bin/bundler-audit check --update
 
   scan_js:
     runs-on: ubuntu-latest
@@ -31,13 +31,26 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
 
-      - name: Set up Ruby
-        uses: ruby/setup-ruby@v1
+      - name: Set up Node
+        uses: actions/setup-node@v6
         with:
-          bundler-cache: true
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Install locked JavaScript dependencies
+        run: npm ci
 
       - name: Scan for security vulnerabilities in JavaScript dependencies
-        run: bin/importmap audit
+        run: npm audit
+
+      - name: Check frontend types
+        run: npm run typecheck
+
+      - name: Test assistant-ui and AG-UI integration
+        run: npm test
+
+      - name: Build frontend
+        run: npm run build
 
   lint:
     runs-on: ubuntu-latest
@@ -70,19 +83,13 @@ jobs:
 
     services:
       postgres:
-        image: postgres
+        image: postgres:16-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
         ports:
           - 5432:5432
         options: --health-cmd="pg_isready" --health-interval=10s --health-timeout=5s --health-retries=3
-
-      # redis:
-      #   image: valkey/valkey:8
-      #   ports:
-      #     - 6379:6379
-      #   options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
 
     steps:
       - name: Install packages
@@ -96,15 +103,33 @@ jobs:
         with:
           bundler-cache: true
 
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - name: Build frontend for Rails and browser tests
+        run: |
+          npm ci
+          npm run build
+
       - name: Run tests
         env:
           RAILS_ENV: test
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432
-          # RAILS_MASTER_KEY: ${{ secrets.RAILS_MASTER_KEY }}
-          # REDIS_URL: redis://localhost:6379/0
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/rails_chatbot_app_test
         run: |
-          bin/rails db:test:prepare
+          bin/rails db:prepare
+          bin/rails zeitwerk:check
           bundle exec rspec
+
+      - name: Verify production asset precompilation
+        env:
+          RAILS_ENV: production
+          SECRET_KEY_BASE_DUMMY: "1"
+          # jsbundling-rails uses this flag for npm too; npm ci already ran.
+          SKIP_YARN_INSTALL: "1"
+        run: bin/rails assets:precompile
 
       - name: Upload coverage reports to Codecov
         if: ${{ !cancelled() }}
@@ -113,3 +138,12 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage/.resultset.json
           fail_ci_if_error: false
+
+  build_image:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Build the production Rails and assistant-ui image
+        run: docker build --tag rails-chatbot-ci .

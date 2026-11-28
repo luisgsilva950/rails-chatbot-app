@@ -9,16 +9,18 @@ and in the linked documents; do not add vendor-specific adapters.
 
 ## Project map
 
-Rails 8.1 / Ruby 3.4.2 chatbot backed by PostgreSQL 16 and `ruby_llm`.
-The UI uses ERB, importmap, Turbo, Stimulus, and plain CSS. Replies stream
-over HTTP Server-Sent Events (SSE); there are no background jobs or Redis.
+Rails 8.1 / Ruby 3.4.13 chatbot backed by PostgreSQL 16 and `ruby_llm`.
+ERB hosts a React chat using assistant-ui and plain CSS; Turbo handles page
+navigation. esbuild compiles locked npm dependencies through jsbundling-rails.
+Replies use the ag-ui-protocol gem over HTTP Server-Sent Events (SSE).
+There are no background jobs or Redis.
 
 - `app/controllers/`: request handling; keep controllers thin.
 - `app/models/`: persisted chats, messages, and business data; validations here.
-- `app/services/chat/`: request-facing reply entry point and SSE transport.
+- `app/services/chat/`: AG-UI input/history, reply entry point, and SSE transport.
 - `app/agents/`: main chat, inventory, weather, and evaluation judge agents.
 - `app/tools/`: scheduling, cash-flow, customer, inventory, weather, and UI tools.
-- `app/javascript/controllers/chat_controller.js`: streaming UI client.
+- `app/javascript/`: assistant-ui runtime, native A2UI rendering, and tests.
 - `config/locales/en.yml`: user-facing strings.
 - `spec/`: RSpec request, service, agent, and tool tests.
 - `docs/adr/`: decisions; read relevant ADRs before changing their contracts.
@@ -41,9 +43,9 @@ over HTTP Server-Sent Events (SSE); there are no background jobs or Redis.
 - Main chat calls go through `Chat::Replier` and `Chat::ReplyStream`; `ChatAgent`
   owns the main prompt, tools, and reply loop on the persisted conversation.
   Domain agents own their focused provider calls. Never put LLM logic in controllers.
-- SSE events and the Stimulus client form a shared contract. Changes must
+- AG-UI events and the assistant-ui runtime form a shared contract. Changes must
   cover both sides, stream completion, and closure on errors. See
-  [the choices ADR](../docs/adr/0001-model-suggested-choices-over-sse.md).
+  [the AG-UI ADR](../docs/adr/0002-ag-ui-assistant-ui.md).
 - Use model validations and database constraints for data integrity. Mock
   external LLM boundaries in tests, never Active Record; use real PostgreSQL.
 - Use English identifiers and localized UI strings via `t(...)`. Preserve
@@ -54,10 +56,13 @@ over HTTP Server-Sent Events (SSE); there are no background jobs or Redis.
 ## Validation
 
 Use RSpec, not `bin/rails test`. `.github/workflows/ci.yml` is the CI reference;
-`bin/ci` currently includes generated Minitest commands and is not an RSpec
-validation shortcut.
+`bin/ci` runs the local Ruby and frontend checks.
 
 ```bash
+npm ci
+npm run typecheck
+npm test
+npm run build
 RAILS_ENV=test bin/rails db:prepare
 bundle exec rspec
 bin/rubocop

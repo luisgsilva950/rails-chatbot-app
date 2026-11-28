@@ -21,7 +21,7 @@ services:
       context: .
       dockerfile: Dockerfile.dev
     container_name: rails_chatbot_app_web
-    command: bin/rails server -b 0.0.0.0 -p 3000
+    command: bin/dev -b 0.0.0.0 -p 3000
     environment:
       RAILS_ENV: development
       DATABASE_HOST: db
@@ -38,6 +38,7 @@ services:
     volumes:
       - .:/rails
       - bundle_cache:/usr/local/bundle
+      - node_modules:/rails/node_modules
     depends_on:
       db:
         condition: service_healthy
@@ -47,3 +48,4 @@ services:
 volumes:
   postgres_data:
   bundle_cache:
+  node_modules:
