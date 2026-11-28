@@ -12,7 +12,7 @@ class Evaluations::ChatAdapter
       chat.messages.create!(role: "user", content: question)
       io = StringIO.new
       replier = Chat::Replier.new(agent: ChatAgent.new(model: @model))
-      Chat::ReplyStream.new(replier: replier).call(chat, io)
+      Chat::ReplyStream.new(replier: replier).call(chat, io, raise_errors: true)
       response = build_response(chat, stream_events(io.string))
       raise ActiveRecord::Rollback
     end
@@ -26,24 +26,24 @@ class Evaluations::ChatAdapter
       { group: call.name.split("--").first, name: call.name, arguments: call.arguments }
     end
     RubyLLM::Evaluations::Response.new(
-      output: { answer: events.filter_map { |event| event[:data]["chunk"] }.join, actions: actions },
+      output: { answer: events.filter_map { |event| event["delta"] if event["type"] == "TEXT_MESSAGE_CONTENT" }.join, actions: actions },
       actions: actions, components: ui_components(events), metadata: { model: @model }
     )
   end
 
-  # ReplyStream emits compact JSON, so each Rails SSE frame has one data line.
+  # The SDK emits compact JSON, so each SSE frame has one data line.
   def stream_events(stream)
     stream.split("\n\n").map do |frame|
       fields = frame.lines.to_h { |line| line.chomp.split(": ", 2) }
-      { event: fields["event"], data: JSON.parse(fields.fetch("data")) }
+      JSON.parse(fields.fetch("data"))
     end
   end
 
   def ui_components(events)
-    events.filter_map do |event|
-      next unless event[:event] == Chat::ReplyStream::A2UI_EVENT
-
-      { protocol: "a2ui", version: event[:data].fetch("version"), payload: event[:data] }
+    events.select { |event| event["type"] == "ACTIVITY_SNAPSHOT" && event["activityType"] == "a2ui-surface" }.flat_map do |event|
+      event.fetch("content").fetch("a2ui_operations").map do |operation|
+        { protocol: "a2ui", version: operation.fetch("version"), payload: operation }
+      end
     end
   end
 end

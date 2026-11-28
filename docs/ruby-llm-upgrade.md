@@ -53,7 +53,9 @@ RubyLLM removed `Tool#halt`, so `ChatAgent` controls the `step` loop. Valid
 choices execute and persist their result, then pause without another model
 request. Invalid choices return an error the model can recover from. Ordinary
 tools continue to a model answer; tools needing approval pause safely. The
-SSE `chunk` / `tool` / `done` and named `ui` event contracts remain the same.
+This upgrade originally preserved the SSE contract. The subsequent
+[AG-UI migration](adr/0002-ag-ui-assistant-ui.md) replaces those private event
+shapes with typed AG-UI events and assistant-ui rendering.
 
 The migration specs rehearse the complete historical migration chain in an
 isolated PostgreSQL schema. Request/service specs mock only provider HTTP

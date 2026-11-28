@@ -1,6 +1,6 @@
 # ADR 0001 — Model-suggested choices over the SSE stream
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR 0002](0002-ag-ui-assistant-ui.md) for transport and rendering.
 - **Date:** 2026-08-05
 - **Visual version:** https://claude.ai/code/artifact/90df84ea-0a56-477e-9e2a-4cd424f3dd8d
 

@@ -8,12 +8,10 @@ gem "propshaft"
 gem "pg", "~> 1.1"
 # Use the Puma web server [https://github.com/puma/puma]
 gem "puma", ">= 5.0"
-# Use JavaScript with ESM import maps [https://github.com/rails/importmap-rails]
-gem "importmap-rails"
+# Build the React/assistant-ui frontend with esbuild.
+gem "jsbundling-rails"
 # Hotwire's SPA-like page accelerator [https://turbo.hotwired.dev]
 gem "turbo-rails"
-# Hotwire's modest JavaScript framework [https://stimulus.hotwired.dev]
-gem "stimulus-rails"
 # Build JSON APIs with ease [https://github.com/rails/jbuilder]
 gem "jbuilder"
 
@@ -41,6 +39,8 @@ gem "image_processing", "~> 1.2"
 # LLM client — provider-agnostic wrapper used by Chat::Replier
 gem "ruby_llm", "~> 2.1.0"
 gem "ruby_llm-agent-evaluations", "0.3.0", require: "ruby_llm/evaluations"
+# Typed AG-UI events and the standard SSE encoder.
+gem "ag-ui-protocol", "~> 0.2.0", require: "ag_ui_protocol"
 
 group :development, :test do
   # See https://guides.rubyonrails.org/debugging_rails_applications.html#debugging-with-the-debug-gem

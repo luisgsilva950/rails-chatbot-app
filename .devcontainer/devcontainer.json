@@ -2,7 +2,7 @@
 //
 // It deliberately reuses the existing dev stack instead of defining a
 // second image: ../docker-compose.yml builds `web` from Dockerfile.dev
-// (Ruby 3.4.2) and boots `db` (Postgres 16) as its dependency.
+// (Ruby 3.4.13 + Node 24) and boots `db` (Postgres 16) as its dependency.
 {
   "name": "rails-chatbot-app",
 
@@ -13,8 +13,8 @@
   // Matches WORKDIR in Dockerfile.dev and the `.:/rails` bind mount.
   "workspaceFolder": "/rails",
 
-  // Idle the container instead of running the compose `bin/rails server`
-  // command, so Puma is started and restarted from the terminal with
+  // Idle the container instead of running the compose `bin/dev`
+  // command, so Puma and the asset watcher start from the terminal with
   // bin/dev and a crash never takes the container down with it.
   "overrideCommand": true,
 
@@ -29,7 +29,7 @@
     "5432": { "label": "PostgreSQL", "onAutoForward": "silent" }
   },
 
-  // Idempotent: bundle check/install, db:prepare, clear logs and tmp.
+  // Idempotent: bundle check/install, npm ci, db:prepare, clear logs and tmp.
   // --skip-server leaves the terminal free for bin/dev.
   "postCreateCommand": "bin/setup --skip-server",
 

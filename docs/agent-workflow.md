@@ -30,13 +30,15 @@ commands or architecture change.
 
 ## Native Ruby setup
 
-Requirements: Ruby **3.4.2**, Bundler **4.0.8**, PostgreSQL **16**, and the
+Requirements: Ruby **3.4.13**, Bundler **4.0.8**, Node **24.22.3** with npm,
+PostgreSQL **16**, and the
 native libraries listed in `Dockerfile.dev` (including libpq, libyaml, and
 libvips). Run from the repository root:
 
 ```bash
 docker compose up -d --wait db
 BUNDLE_FROZEN=true bundle install
+npm ci
 bin/setup --skip-server
 RAILS_ENV=test bin/rails db:prepare
 ```
@@ -73,7 +75,8 @@ Do not hardcode machine addresses or secrets into repository configuration.
 
 ## Run the app
 
-For native Ruby, run `bin/dev`. For Docker, use `docker compose up -d web`.
+For native Ruby, run `bin/dev`: it builds the browser bundle, then runs the
+esbuild watcher and Puma together. For Docker, use `docker compose up -d web`.
 Check the rendered homepage and the affected user flow, not only a listening
 port. Inspect server logs for startup errors.
 
@@ -90,6 +93,10 @@ environment's secure configuration, never chat, commits, or instruction files.
 With native Ruby, run from the repository root:
 
 ```bash
+npm ci
+npm run typecheck
+npm test
+npm run build
 RAILS_ENV=test bin/rails db:prepare
 bundle exec rspec
 bin/rubocop
@@ -105,6 +112,11 @@ only for the test process, keeping the application's network configuration.
 
 Start with relevant specs while developing, then run the full suite for Ruby
 behavior changes so SimpleCov can enforce its 100% line/branch coverage gate.
+Headless Chrome is required for the system specs; optional `CHROME_BIN` and
+`CHROMEDRIVER_PATH` select locally installed binaries. Browser tests use mocked
+provider HTTP, not real credentials. The test driver starts a fresh temporary
+browser profile between examples to retain full storage isolation with current
+Chrome (Capybara 3.40 still issues an unsupported wildcard cleanup command).
 RSpec reports must include the example count and failures; a zero-example run
 is not validation. Documentation-only changes need link and command checks.
 
@@ -127,14 +139,14 @@ The GitHub CI workflow also runs these checks:
 ```bash
 bin/brakeman --no-pager
 bin/bundler-audit
-bin/importmap audit
+npm audit
 ```
 
 Run the relevant security checks for dependency or security changes. Audits
 can need network access; report an access failure separately from a detected
-vulnerability. Use `.github/workflows/ci.yml` as the CI reference. `bin/ci`
-still contains generated `bin/rails test` commands; it does not run the RSpec
-suite and includes destructive test reseeding.
+vulnerability. Use `.github/workflows/ci.yml` as the CI reference. GitHub CI also builds the production Docker image, including the separate Node
+asset stage. `bin/ci` runs the corresponding local RSpec, frontend, lint, and security checks. It
+does not reseed or reset the test database.
 
 ## Prepare the PR
 

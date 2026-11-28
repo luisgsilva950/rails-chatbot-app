@@ -19,30 +19,34 @@ One thing, done well.
 
 ## Stack
 
-- **Ruby** 3.4.2 / **Rails** 8.1
+- **Ruby** 3.4.13 / **Rails** 8.1
 - **PostgreSQL** 16 (multi-db: primary + cache)
 - **Solid Cache**
-- **HTTP + SSE** (`ActionController::Live`) for the live token stream —
-  no ActionCable, no background jobs
-- **Hotwire** (Turbo + Stimulus) via importmap
+- **AG-UI** over HTTP + SSE (`ActionController::Live`), encoded by the
+  **`ag-ui-protocol`** Ruby SDK
+- **assistant-ui + React** for the chat, hosted in ERB with Turbo navigation
+- **Node.js 24 + esbuild** through `jsbundling-rails`, with locked npm dependencies
 - **`ruby_llm` 2.1** for the LLM
 - **RSpec** + FactoryBot + VCR
 - **Kamal 2** + Docker for deploy
 
-The UI is deliberately small: ERB + Stimulus + plain CSS. No React, no
-Vite, no Tailwind.
+The chat uses assistant-ui's message, composer, and thread primitives with
+plain CSS. Rails still serves the pages and owns conversations, tools, and
+provider credentials. Node compiles browser assets; it is not a second backend.
 
 Suggested replies use [A2UI v0.9.1](https://a2ui.org/specification/v0.9.1-a2ui/)
-over SSE: surface creation and basic-catalog Row/Button/Text components, then
-an A2UI selection action back to Rails. The renderer supports this literal
-choices profile only, not arbitrary A2UI widgets or dynamic bindings. See the
-[choices protocol decision](docs/adr/0001-model-suggested-choices-over-sse.md).
+inside AG-UI activity events. assistant-ui converts the Row/Button/Text
+components to its generative UI and renders the actual React buttons. The
+selected action returns through the same AG-UI runtime and becomes a persisted
+user reply. See the [AG-UI migration decision](docs/adr/0002-ag-ui-assistant-ui.md)
+for the complete button round trip, wire contract, and library responsibilities.
 
 ---
 
 ## Prerequisites
 
-- Ruby 3.4.2 (`rbenv` / `asdf` / `mise`)
+- Ruby 3.4.13 (`rbenv` / `asdf` / `mise`)
+- Node.js 24.22.3 (`.node-version`) and npm
 - Docker + Docker Compose
 - Bundler
 
@@ -60,8 +64,8 @@ cd rails-chatbot-app
 # Export an LLM key (Gemini or OpenAI)
 export GEMINI_API_KEY=...
 
-# One command: starts Postgres, installs gems, prepares the DBs,
-# and boots the dev server.
+# One command: starts Postgres, installs gems and npm packages,
+# prepares the DB, and starts Rails with the JavaScript watcher.
 bin/start
 ```
 
@@ -75,7 +79,7 @@ The app runs at <http://localhost:3000>.
 
 ```bash
 docker compose up -d db   # 1. Postgres
-bin/setup                 # 2. gems + db:prepare (then execs bin/dev)
+bin/setup                 # 2. gems + npm ci + db:prepare (then execs bin/dev)
 ```
 
 ### Running everything inside Docker
@@ -88,7 +92,7 @@ Dev/test Postgres credentials: user `chatbot`, password `chatbot`.
 
 ### Dev Container (VS Code / Cursor)
 
-No local Ruby needed — the container ships 3.4.2. Create a `.env` at the
+No local Ruby needed — the container ships 3.4.13. Create a `.env` at the
 repo root (gitignored) with your key:
 
 ```bash
@@ -100,7 +104,7 @@ Then **Dev Containers: Reopen in Container**. `.devcontainer/devcontainer.json`
 reuses `docker-compose.yml` — it builds `web` from `Dockerfile.dev` and
 starts `db` alongside it, so there's no second image to keep in sync.
 
-On first create it runs `bin/setup --skip-server` (gems + `db:prepare`).
+On first create it runs `bin/setup --skip-server` (gems + npm + `db:prepare`).
 Start the server yourself from the integrated terminal:
 
 ```bash
@@ -213,12 +217,15 @@ logging and prints only the run ID and aggregate summary.
 
 ```bash
 bin/start                            # check LLM key, start Postgres, setup, run dev server
-bin/setup                            # idempotent dev setup (gems + db + dev server)
-bin/dev                              # dev server (Puma)
+bin/setup                            # gems + npm packages + database + dev server
+bin/dev                              # build assets, then watch JavaScript and run Puma
 docker compose up -d                 # Postgres
 
-bundle exec rspec                    # run the test suite
-bin/rubocop -A                       # autocorrect Ruby style
+npm run build                       # compile the assistant-ui client
+npm run typecheck                   # validate frontend types
+npm test                            # frontend integration tests
+bundle exec rspec                    # Ruby request, agent, tool, and browser tests
+bin/rubocop                         # Ruby style checks
 
 bin/rails db:prepare                 # creates DBs + loads schemas
 bin/rails db:reset                   # drop + create + migrate + seed
@@ -232,12 +239,13 @@ bin/rails console
 ```
 app/
 ├── agents/          # Sub-agents (e.g. WeatherAgent) for focused domains
-├── controllers/     # Thin, RESTful (MessagesController streams SSE)
+├── controllers/     # Thin, RESTful (RunsController streams AG-UI)
 ├── models/          # Conversation, Message
 ├── services/
-│   └── chat/        # Chat::Replier + Chat::ReplyStream (LLM stream → SSE)
+│   └── chat/        # Chat::Replier + Chat::ReplyStream (LLM stream → AG-UI)
 ├── tools/           # RubyLLM::Tool subclasses, grouped by domain
-└── views/           # ERB + Stimulus controllers under app/javascript/
+├── javascript/      # assistant-ui runtime, React chat, and frontend tests
+└── views/           # ERB pages and the React chat mount
 ```
 
 Key rules (full details in [docs/engineering.md](docs/engineering.md)):
@@ -246,8 +254,8 @@ Key rules (full details in [docs/engineering.md](docs/engineering.md)):
   on the persisted conversation. `ChatAgent` owns instructions, tools, and the
   reply loop; `Chat::ReplyStream` delivers Server-Sent Events. Domain agents
   such as `InventoryAgent` and `WeatherAgent` own their focused provider calls.
-- Controllers stay thin: create the message, hand the response stream
-  to `Chat::ReplyStream`. No LLM logic inline.
+- Controllers stay thin: validate the AG-UI request, use server-owned history,
+  and hand the response stream to `Chat::ReplyStream`. No LLM logic inline.
 - Validations live on the model. Always.
 - User-facing strings are English via `t("...")` in
   `config/locales/en.yml`.
@@ -257,13 +265,24 @@ Key rules (full details in [docs/engineering.md](docs/engineering.md)):
 ## Testing
 
 ```bash
+npm ci
+npm run typecheck
+npm test
+npm run build                       # required before browser/request asset checks
+RAILS_ENV=test bin/rails db:prepare
 bundle exec rspec                    # everything
 bundle exec rspec spec/requests      # one layer
+bin/ci                              # the complete local CI workflow
 ```
 
 - 100% line and branch coverage on new code (simplecov).
 - Mocks only for the LLM provider (VCR with filtered API keys).
 - Real Postgres in tests.
+- Browser tests use headless Chrome; `CHROME_BIN` and `CHROMEDRIVER_PATH`
+  optionally select local binaries. Provider HTTP is mocked, including for
+  the browser's message → button → selection → reload round trip.
+- CI validates both lockfiles, frontend types/tests/build, Ruby tests and
+  coverage, RuboCop, Zeitwerk, gem/npm audits, Brakeman, and production assets.
 
 ---
 
@@ -271,6 +290,11 @@ bundle exec rspec spec/requests      # one layer
 
 Kamal 2 with the production `Dockerfile` at the repo root. Configuration
 lives in `config/deploy.yml`.
+
+The Docker build compiles npm assets in a Node stage, then copies the bundle
+into the Rails image for Propshaft fingerprinting. The runtime image contains
+Ruby and compiled assets, without a Node server or npm dependencies. Rebuild
+the image after changing either lockfile.
 
 ```bash
 bin/kamal setup

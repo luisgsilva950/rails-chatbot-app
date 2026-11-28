@@ -24,19 +24,21 @@ data (e.g. the service catalog) keep their original spelling.
 
 | Layer        | Technology                                                |
 | ------------ | --------------------------------------------------------- |
-| Backend      | Ruby on Rails 8.1, Ruby 3.4.2                             |
+| Backend      | Ruby on Rails 8.1, Ruby 3.4.13                             |
 | Database     | PostgreSQL 16 (primary + cache in production)                 |
 | Cache        | Solid Cache                                               |
-| Realtime     | HTTP + SSE via `ActionController::Live` (chat streaming)  |
-| Frontend     | ERB + Hotwire (Turbo + Stimulus) via importmap            |
+| Realtime     | AG-UI via `ag-ui-protocol` + `ActionController::Live`     |
+| Frontend     | assistant-ui + React in ERB; Turbo navigation; esbuild   |
 | Styling      | Plain CSS in `app/assets/stylesheets/` — small and boring |
 | LLM          | `ruby_llm` (provider-agnostic; configured per env)        |
 | Testing      | RSpec, FactoryBot, VCR, WebMock                           |
 | Deploy       | Kamal 2 + Docker                                          |
 | Local dev    | `docker compose up -d` (Postgres) + `bin/dev`             |
 
-No React. No Vite. No Tailwind. No Sidekiq/Redis. No ActionCable. No
-background jobs — the reply streams inside the request. No OmniAuth/Pundit
+The user-requested AG-UI migration introduces a React chat island and an
+esbuild asset build. Keep the rest of the application in Rails/ERB, with
+plain CSS and Turbo navigation. No Vite, Tailwind, Sidekiq/Redis, ActionCable,
+or background jobs: the reply streams inside the request. No OmniAuth/Pundit
 until a real auth requirement appears. Add a tool only when the **second
 consumer** appears.
 
@@ -185,17 +187,10 @@ end
 - Stick to RESTful actions. Add custom actions only when truly needed.
 - Never put business logic in `before_action`.
 
-```ruby
-class MessagesController < ApplicationController
-  include ActionController::Live
-
-  def create
-    @chat.messages.create!(role: "user", content: message_params[:content])
-    prepare_sse_headers
-    Chat::ReplyStream.new.call(@chat, response.stream)
-  end
-end
-```
+The streaming endpoint is `RunsController#create`: it acquires the chat's
+run lock, accepts a validated AG-UI turn, sets the response headers, and
+calls `Chat::ReplyStream`. This is the explicit request boundary; keep the
+provider loop in `ChatAgent`.
 
 ### Models
 
@@ -217,64 +212,72 @@ When logic outgrows the model or controller, extract a PORO under
 - `VerbSubject` naming: `Chat::Replier`, `Chat::ReplyStream`.
 - Receive collaborators in the constructor (kw args + defaults).
 
-### Streaming (HTTP + SSE)
+### Streaming (AG-UI over HTTP + SSE)
 
-- There are **no background jobs and no ActionCable**. The assistant
-  reply is generated inside the `POST /chats/:chat_id/messages` request
-  and streamed to the client as Server-Sent Events via
-  `ActionController::Live`.
-- `Chat::ReplyStream` owns the SSE protocol: it wraps the response
-  stream in `ActionController::Live::SSE`, forwards content chunks and
-  tool-call events from `Chat::Replier`, emits a final `done` event, and
-  **always closes the stream** in an `ensure`.
-- Plain reply events are untyped SSE (`data: {...}` on the default
-  `message` event): `{"chunk": "..."}`, `{"tool": "..."}`,
-  `{"done": true}`. This list is a contract with `chat_controller.js` —
-  adding a shape means touching both sides.
-- Choice widgets use A2UI v0.9.1 envelopes on `event: a2ui`: a
-  `createSurface` followed by `updateComponents` with basic-catalog
-  Row/Button/Text components. `Ui::SuggestChoicesTool` still accepts
-  normalized options; `Ui::A2uiChoices` owns their protocol representation.
-  The browser supports this literal choices profile, not the whole catalog.
-  A click posts an A2UI `action` in the `a2ui` form field to the same endpoint;
-  Rails validates it and persists `context.content` as the user reply.
-  Typed messages remain unchanged. See
-  `docs/adr/0001-model-suggested-choices-over-sse.md`.
-- The controller only creates the user message, sets the SSE headers
-  (`Content-Type: text/event-stream`, `Cache-Control: no-cache`,
-  `X-Accel-Buffering: no`), and hands `response.stream` to
-  `Chat::ReplyStream` — no LLM logic inline.
-- A streaming request holds a Puma thread until the reply finishes.
-  Size `RAILS_MAX_THREADS` with that in mind.
+- Replies are generated inside `POST /chats/:chat_id/runs`, with JSON
+  `RunAgentInput` and an SSE response. There are no background jobs or
+  ActionCable.
+- `Chat::ReplyStream` uses the `ag-ui-protocol` SDK's typed events and SSE
+  encoder. Every frame contains one JSON event with a `type` discriminator.
+  The former `chunk` / `tool` / `done` payloads and named `a2ui` event are gone.
+- Emit run start, ordered text start/content/end, tool call start/args/end
+  and results, then run finish. Tool-call end means arguments are complete;
+  the tool result records execution. Errors use `RUN_ERROR`, never a fake
+  successful finish, and the response stream always closes.
+- PostgreSQL owns conversation history. Uploaded system messages, tool results,
+  assistant text, and tool definitions cannot replace the server's history or
+  registered Ruby tools. Validate the thread, new user turn, and action at
+  the request boundary; reject malformed, duplicated, and concurrent turns.
+- Choices remain A2UI v0.9.1 Row/Button/Text operations. Carry both creation
+  and component updates in an AG-UI `ACTIVITY_SNAPSHOT`, with
+  `activityType: "a2ui-surface"` and `content.a2ui_operations`.
+- assistant-ui converts that activity to its `present` tool UI. Its action
+  hook sends a selection as `forwardedProps.a2uiAction.userAction`. Validate
+  the action against the chat's pending choices and persist the selected
+  text as a normal user message. This is a completed tool turn followed by
+  a new user turn, not an agent approval/interrupt flow.
+- Canonical message snapshots reconcile persisted message IDs and server-side
+  action replies with the browser. Preserve pending choices on reload from
+  their saved tool call; never execute the tool again to reconstruct the UI.
+- Keep the same-origin session and CSRF check. Set `Content-Type:
+  text/event-stream`, `Cache-Control: no-cache`, and `X-Accel-Buffering: no`.
+- A streaming request holds a Puma thread and a database connection. Size
+  `RAILS_MAX_THREADS` and the connection pool with that in mind.
+
+See [ADR 0002](adr/0002-ag-ui-assistant-ui.md) for the button round trip,
+SDK compatibility boundaries, and validation contract.
 
 ### Routing
 
 - RESTful. Prefer `resources` and `resource`.
-- Messages are **nested under chats** — they have no identity
-  outside one.
+- Runs are **nested under chats**; messages and their identities belong to
+  the persisted chat.
 - Max 2 levels of nesting.
 
 ---
 
-## Frontend Conventions (deliberately small)
+## Frontend conventions
 
-The frontend is **just enough** to send a message and watch the reply
-stream in. Keep it that way.
-
-- ERB views in `app/views/`.
-- One Stimulus controller per interactive piece (e.g.
-  `chat_controller.js`): submit the form, append streamed chunks to the
-  DOM, autoscroll.
-- Turbo for navigation; the live token stream is read with `fetch` from
-  the SSE response of the message `POST` (no ActionCable, no
-  `EventSource`).
-- Plain CSS in `app/assets/stylesheets/`. Small files. No design system,
-  no component library, no preprocessor pipeline beyond Propshaft.
-- Accessibility basics: labelled form, `role="log"` for the message list,
-  visible focus states.
-
-If you're tempted to add a frontend framework, an SPA router, or a build
-tool — stop. The product doesn't need it.
+- Rails serves ERB pages. Mount one assistant-ui React chat on the show page;
+  Turbo remains responsible for navigation. Unmount on Turbo cache/navigation
+  so requests, subscriptions, and React roots do not leak between chats.
+- Use `HttpAgent` and `useAgUiRuntime` for the AG-UI connection. Do not add a
+  custom SSE parser or duplicate assistant-ui's message/composer state machine.
+- Use assistant-ui primitives for the thread, messages, composer, and tool
+  UI. Register the library's generative `present` renderer and action hook
+  for A2UI; do not rebuild Row/Button/Text through direct DOM manipulation.
+- Use plain CSS in `app/assets/stylesheets/`, without a second design system.
+  npm/esbuild builds into `app/assets/builds/`; only source and lockfiles are
+  committed. Production serves fingerprinted Propshaft assets.
+- English UI labels come from `config/locales/en.yml`, serialized safely by
+  the ERB host. Never interpolate model text into JavaScript or raw HTML.
+- Render Markdown with an HTML-safe React renderer. Keep scriptable URLs and
+  model-supplied HTML inert. Labels and action values remain untrusted data.
+- Preserve labelled input, a live message log, keyboard-operable buttons,
+  visible focus states, loading feedback, and a recoverable error state.
+- Test the actual AG-UI runtime/converter at the fetch boundary and the full
+  Rails/browser round trip. A hand-written test renderer cannot prove library
+  compatibility.
 
 ---
 
@@ -299,21 +302,10 @@ tool — stop. The product doesn't need it.
 - API keys live in **encrypted credentials** or environment variables.
   Never in source.
 
-```ruby
-class Chat::ReplyStream
-  def initialize(replier: Chat::Replier.new)
-    @replier = replier
-  end
-
-  def call(chat, io)
-    sse = ActionController::Live::SSE.new(io)
-    stream_reply(chat, sse)
-    sse.write(done: true)
-  ensure
-    sse.close
-  end
-end
-```
+The concrete lifecycle lives in
+[`Chat::ReplyStream`](../app/services/chat/reply_stream.rb) and its AG-UI
+adapter. Evaluations call that same path rather than inventing separate
+protocol evidence.
 
 ---
 
@@ -473,7 +465,7 @@ the requested workflow needs them.
 | Sidekiq, Solid Queue, ActionCable         | The reply streams inside the request over SSE. No async pipeline.  |
 | Hardcoded user strings                    | Always `t("...")`, even with one locale.                            |
 | Tailwind, shadcn, styled-components       | Not part of this stack. Plain CSS only.                             |
-| React, Vite, SPA routers                  | Not needed. ERB + Hotwire is enough.                                |
+| Additional frontend runtimes or SPA routers | The assistant-ui island and Rails/Turbo already own navigation.   |
 | Service objects without `#call`           | Single public entry point keeps POROs honest.                       |
 | `app/services/` grab-bag                  | Use domain-named subfolders (`chat/`, `llm/`).                      |
 | Non-English schema/code                   | Codebase must be universally readable.                              |

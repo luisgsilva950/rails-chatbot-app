@@ -104,6 +104,14 @@ html:has(.chat), body:has(.chat) { overflow: hidden; }
   border-right: 1px solid var(--border);
 }
 
+#chat-assistant,
+.chat-thread {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .chat-header {
   display: flex;
   align-items: center;
@@ -203,6 +211,8 @@ html:has(.chat), body:has(.chat) { overflow: hidden; }
   word-wrap: break-word;
   font-size: 0.875rem;
   line-height: 1.4;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .message--user {
@@ -216,8 +226,7 @@ html:has(.chat), body:has(.chat) { overflow: hidden; }
   border-color: transparent;
 }
 
-.message--assistant,
-.message--system {
+.message--assistant {
   align-self: flex-start;
 }
 
@@ -253,13 +262,6 @@ html:has(.chat), body:has(.chat) { overflow: hidden; }
 }
 .message__bubble a { color: inherit; text-decoration: underline; }
 
-.message__content {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  min-width: 0;
-}
-
 .message__bubble h1,
 .message__bubble h2,
 .message__bubble h3,
@@ -277,8 +279,6 @@ html:has(.chat), body:has(.chat) { overflow: hidden; }
 }
 
 /* Typing indicator */
-.message--typing .message__bubble { padding: 0.5rem 0.75rem; }
-
 .typing {
   display: inline-flex;
   gap: 3px;
@@ -308,26 +308,33 @@ html:has(.chat), body:has(.chat) { overflow: hidden; }
   margin: 0.25rem 0;
 }
 
-/* ─── Choices ─────────────────────────────────────────────────────── */
+.chat-error a { color: inherit; font-weight: 600; }
 
-/* Docked to the composer rather than floating in the log: the suggestions
-   and the input read as one panel, so the next move is always in one place.
-   The form drops its own rule while the bar is showing. */
-.chat-choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.375rem;
-  padding: 0.625rem 0.875rem 0;
-  background: var(--surface);
-  border-top: 1px solid var(--border);
-  animation: message-in 140ms ease-out;
+.chat-typing,
+.tool-status {
+  color: var(--muted);
+  font-size: 0.8rem;
 }
 
-.chat-choices[hidden] { display: none; }
+.chat-typing { padding: 0.6rem 0.5rem; }
 
-.chat-choices:not([hidden]) + .chat-form { border-top: none; }
+/* ─── Choices ─────────────────────────────────────────────────────── */
 
-.choice {
+.chat-choices {
+  min-width: 0;
+  margin: 0;
+  padding: 0.2rem 0;
+  border: 0;
+}
+
+.chat-choices [data-aui="row"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.chat-choices [data-aui="button"] {
   background: transparent;
   border: 1px solid var(--primary);
   border-radius: 6px;
@@ -342,15 +349,17 @@ html:has(.chat), body:has(.chat) { overflow: hidden; }
   transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
 }
 
-.choice:hover {
+.chat-choices [data-aui="button"]:hover:not(:disabled) {
   background: var(--primary);
   color: var(--primary-fg);
 }
 
-.choice:focus-visible {
+.chat-choices [data-aui="button"]:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
+
+.chat-choices:disabled [data-aui="button"] { opacity: 0.55; cursor: wait; }
 
 /* ─── Form ────────────────────────────────────────────────────────── */
 
@@ -360,6 +369,7 @@ html:has(.chat), body:has(.chat) { overflow: hidden; }
   padding: 0.625rem 0.875rem;
   border-top: 1px solid var(--border);
   background: var(--surface);
+  align-items: flex-end;
 }
 
 .chat-input {
@@ -371,6 +381,9 @@ html:has(.chat), body:has(.chat) { overflow: hidden; }
   font-size: 0.875rem;
   background: var(--bg);
   transition: border-color 120ms ease, background 120ms ease;
+  min-width: 0;
+  resize: none;
+  line-height: 1.4;
 }
 
 .chat-input:focus {

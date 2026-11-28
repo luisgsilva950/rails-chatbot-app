@@ -14,7 +14,6 @@ SimpleCov.start "rails" do
   add_filter "/app/helpers/application_helper.rb"
   # ruby_llm-generated stubs (single-line `acts_as_*` invocations).
   add_filter "/app/models/chat.rb"
-  add_filter "/app/models/message.rb"
   add_filter "/app/models/tool_call.rb"
   add_filter "/app/models/model.rb"
 

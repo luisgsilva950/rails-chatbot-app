@@ -18,19 +18,45 @@ class Ui::A2uiChoices
     ]
   end
 
-  # Actions are untrusted user input, just like a typed message; never execute
-  # a client-supplied action name or interpret the context as tool arguments.
-  def self.content(payload)
-    envelope = JSON.parse(payload)
-    action = envelope.fetch("action")
-    raise ArgumentError unless envelope.fetch("version") == VERSION && action.fetch("name") == "select_choice"
+  # assistant-ui forwards the flat native userAction, not a second JSON envelope.
+  # It remains untrusted user text, never permission to execute a tool.
+  def self.content(action)
+    raise ArgumentError unless action.is_a?(Hash) && action.fetch("name") == "select_choice"
     %w[surfaceId sourceComponentId timestamp].each { |key| raise ArgumentError unless action.fetch(key).is_a?(String) && action.fetch(key).present? }
     Time.iso8601(action.fetch("timestamp"))
     content = action.fetch("context").fetch("content")
     raise ArgumentError unless content.is_a?(String) && content.present?
 
     content
-  rescue JSON::ParserError, KeyError, TypeError, NoMethodError, ArgumentError
+  rescue KeyError, TypeError, NoMethodError, ArgumentError
     raise ActionController::BadRequest, "Invalid A2UI choice action"
+  end
+
+  def self.activity(tool_call)
+    options = Ui::SuggestChoicesTool.normalize(tool_call.arguments.with_indifferent_access[:options])
+    { id: "a2ui-surface-#{tool_call.id}", activity_type: "a2ui-surface",
+      content: { "a2ui_operations" => messages(options, surface_id: "choices-#{tool_call.id}").map(&:deep_stringify_keys) } }
+  end
+
+  # Only the latest unanswered, successfully executed choices can be selected.
+  def self.current(chat)
+    message = chat.messages.where(role: "assistant").order(:id).last
+    return unless message
+    return if chat.messages.where(role: "user").where("id > ?", message.id).exists?
+
+    call = message.ruby_llm_tool_calls.find_by(name: Ui::SuggestChoicesTool.new.name)
+    return unless call&.result
+    return if Ui::SuggestChoicesTool.normalize(call.arguments.with_indifferent_access[:options]).empty?
+
+    call.to_llm
+  end
+
+  def self.matches?(tool_call, action)
+    return false unless action.fetch("surfaceId") == "choices-#{tool_call.id}"
+
+    options = Ui::SuggestChoicesTool.normalize(tool_call.arguments.with_indifferent_access[:options])
+    options.each_with_index.any? do |option, index|
+      action.fetch("sourceComponentId") == "choice-#{index}" && action.fetch("context").fetch("content") == option
+    end
   end
 end
