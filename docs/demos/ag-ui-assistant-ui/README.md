@@ -1,6 +1,6 @@
-# AG-UI + assistant-ui: PR64 demonstration
+# AG-UI + assistant-ui: PR #64 demonstration (revision 2)
 
-Recorded from application commit `9566da61f2e21606ad9c409e457c075384b52d22` for [PR64](https://github.com/luisgsilva950/rails-chatbot-app/pull/64).
+Recorded from application commit `9566da61f2e21606ad9c409e457c075384b52d22` for [PR #64](https://github.com/luisgsilva950/rails-chatbot-app/pull/64).
 
 ## Playback
 
@@ -19,11 +19,11 @@ Recorded from application commit `9566da61f2e21606ad9c409e457c075384b52d22` for 
 
 ## Capture conditions
 
-- The actual Rails application, PostgreSQL16, RubyLLM, AG-UI SDK, and assistant-ui ran locally.
+- The actual Rails application, PostgreSQL 16, RubyLLM, AG-UI SDK, and assistant-ui ran locally.
 - Gemini responses were deterministic local SSE fixtures, emitted progressively for a repeatable recording. **No live AI provider was called.** This demonstrates the interface, protocol and persistence; it does not evaluate a real model's response quality.
-- The application source was unchanged. Video captions were added after screen capture and are not application UI.
+- The application source was unchanged. Chapter captions and a click highlight were added after screen capture and are not application UI. The tighter recording uses the unchanged application styling at 800 x 540, with the 760 px chat framed for readability.
 - CSRF protection was enabled for the demonstration.
-- The recording has no audio. MP4 uses H.264 and lasts approximately 31 seconds.
+- The recording has no audio. MP4 uses H.264 and lasts approximately 27 seconds.
 - [`verification.json`](verification.json) records protocol event counts and browser checks.
 
 ## Screenshots

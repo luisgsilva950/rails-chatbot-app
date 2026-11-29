@@ -1,12 +1,14 @@
 {
+  "revision": 2,
   "sourceCommit": "9566da61f2e21606ad9c409e457c075384b52d22",
-  "durationSeconds": 31.28,
-  "width": 960,
-  "height": 832,
+  "durationSeconds": 26.76,
+  "width": 760,
+  "height": 616,
   "codec": "h264",
-  "provider": "Deterministic local Gemini SSE fixtures; no real AI provider call",
-  "ui": "Actual Rails application and assistant-ui; no replacement browser renderer",
-  "database": "Real temporary PostgreSQL16 instance",
+  "provider": "Local deterministic Gemini SSE fixtures; no live AI provider request",
+  "ui": "Actual Rails application, RubyLLM, AG-UI SDK and assistant-ui; application source and styling unchanged",
+  "database": "Real temporary PostgreSQL16 database",
+  "annotations": "Chapter captions and a click highlight were added after recording; not application UI",
   "checks": {
     "browserErrors": [],
     "agUiRuns": 2,
@@ -18,7 +20,8 @@
     "pendingChoicesRestored": true,
     "selectedReplyPersistedOnce": true,
     "completedButtonsDismissed": true,
-    "historyReopened": true
+    "historyReopened": true,
+    "csrfEnabled": true
   },
   "timeline": [
     {
@@ -27,63 +30,57 @@
     },
     {
       "key": "typing",
-      "at": 1.8
+      "at": 0.7
     },
     {
       "key": "send",
-      "at": 5.15
+      "at": 2.94
     },
     {
       "key": "choices",
-      "at": 8.99
+      "at": 7.64
     },
     {
       "key": "reload_pending",
-      "at": 12.02
+      "at": 9.67
     },
     {
       "key": "pending_restored",
-      "at": 12.56
+      "at": 10.21
     },
     {
       "key": "select_wash",
-      "at": 15.97
+      "at": 12.22
     },
     {
       "key": "selection_answer",
-      "at": 18.6
+      "at": 15.66
     },
     {
       "key": "reload_history",
-      "at": 21.26
+      "at": 17.69
     },
     {
       "key": "history_restored",
-      "at": 21.84
+      "at": 18.22
     },
     {
       "key": "back_to_list",
-      "at": 24.04
+      "at": 19.83
     },
     {
       "key": "reopen",
-      "at": 26.1
+      "at": 22.26
     },
     {
       "key": "verified",
-      "at": 28.24
+      "at": 24.93
     },
     {
       "key": "end",
-      "at": 31.24
+      "at": 26.74
     }
   ],
-  "files": {
-    "01-service-buttons.png": 34031,
-    "03-restored-conversation.png": 43533,
-    "chat-demo.mp4": 403044,
-    "chat-demo.gif": 338954
-  },
   "providerProof": {
     "provider_mode": "Deterministic local Gemini SSE fixture; no live model requests",
     "provider_request_count": 2,
@@ -126,23 +123,23 @@
           "I would like to book a car care service."
         ],
         "path": "/v1beta/models/gemini-3-flash-preview:streamGenerateContent",
-        "received_at": "2026-11-29T19:04:46.179Z",
+        "received_at": "2026-11-29T20:57:34.443Z",
         "chunk_times_ms": [
           450.1,
           750.4,
           1050.6,
-          1350.8,
-          1651.0,
-          1951.2,
-          2251.4,
-          2551.5,
-          2851.7,
-          3151.9,
-          3452.1
+          1350.7,
+          1650.9,
+          1951.9,
+          2252.1,
+          2552.3,
+          2852.5,
+          3152.6,
+          3452.8
         ],
         "completed": true,
         "expected_chunks": 11,
-        "duration_seconds": 3.452,
+        "duration_seconds": 3.453,
         "closed": true
       },
       {
@@ -153,15 +150,15 @@
           "Wash"
         ],
         "path": "/v1beta/models/gemini-3-flash-preview:streamGenerateContent",
-        "received_at": "2026-11-29T19:04:56.885Z",
+        "received_at": "2026-11-29T20:57:43.573Z",
         "chunk_times_ms": [
           450.1,
           750.3,
-          1050.4,
-          1350.6,
-          1650.8,
-          1951.0,
-          2251.3
+          1050.5,
+          1350.8,
+          1651.0,
+          1951.2,
+          2251.4
         ],
         "completed": true,
         "expected_chunks": 7,
@@ -170,6 +167,12 @@
       }
     ],
     "passed": true,
-    "captured_at": "2026-11-29T19:05:12.362Z"
+    "captured_at": "2026-11-29T20:57:57.319Z"
+  },
+  "files": {
+    "03-restored-conversation.png": 41024,
+    "01-service-buttons.png": 31797,
+    "chat-demo.gif": 377560,
+    "chat-demo.mp4": 379256
   }
 }
