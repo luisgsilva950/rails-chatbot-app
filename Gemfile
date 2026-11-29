@@ -37,7 +37,7 @@ gem "thruster", require: false
 gem "image_processing", "~> 1.2"
 
 # LLM client — provider-agnostic wrapper used by Chat::Replier
-gem "ruby_llm", "~> 2.1.0"
+gem "ruby_llm", "~> 2.2.3"
 gem "ruby_llm-agent-evaluations", "0.3.0", require: "ruby_llm/evaluations"
 # Typed AG-UI events and the standard SSE encoder.
 gem "ag-ui-protocol", "~> 0.2.0", require: "ag_ui_protocol"
