@@ -57,12 +57,13 @@ is user input, not permission to execute an arbitrary tool or mutation.
 
 ## Inline charts
 
-`ui--render_chart` plots confirmed daily revenue. The model chooses a bar or
-line chart and an inclusive date range of up to 24 days; it does not supply
-labels or numbers. Rails queries confirmed payments and builds the series in
-calendar order, filling days without payments with zero. The standard AG-UI
-`TOOL_CALL_RESULT` feeds the built-in assistant-ui `Chart`. Reloading shows the
-saved series, even if payments change later.
+Chart data tools prepare a series on the server. For example,
+`cash_flow--chart_data` fills zero-revenue days, while `weather--chart_data`
+keeps only days with an observation from the mock weather dataset.
+The model passes their `data_ref` and a bar or line type to `ui--render_chart`,
+which does not know the data source. References are scoped to the current
+turn. The standard AG-UI `TOOL_CALL_RESULT` carries the final chart. Reloading
+shows that saved series, even if the source data changes later.
 
 ## Request and stream contract
 
