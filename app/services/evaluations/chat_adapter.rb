@@ -40,10 +40,14 @@ class Evaluations::ChatAdapter
   end
 
   def ui_components(events)
-    events.select { |event| event["type"] == "ACTIVITY_SNAPSHOT" && event["activityType"] == "a2ui-surface" }.flat_map do |event|
-      event.fetch("content").fetch("a2ui_operations").map do |operation|
-        { protocol: "a2ui", version: operation.fetch("version"), payload: operation }
-      end
+    choice_ids = events.filter_map do |event|
+      event.fetch("toolCallId") if event["type"] == "TOOL_CALL_START" && event["toolCallName"] == Chat::ReplyStream::CHOICES_TOOL
+    end
+    events.filter_map do |event|
+      next unless event["type"] == "TOOL_CALL_RESULT" && choice_ids.include?(event.fetch("toolCallId"))
+
+      payload = JSON.parse(event.fetch("content"))
+      { protocol: "ag-ui", version: "1.0", payload: payload } if payload.key?("options")
     end
   end
 end

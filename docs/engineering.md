@@ -226,19 +226,15 @@ When logic outgrows the model or controller, extract a PORO under
   successful finish, and the response stream always closes.
 - PostgreSQL owns conversation history. Uploaded system messages, tool results,
   assistant text, and tool definitions cannot replace the server's history or
-  registered Ruby tools. Validate the thread, new user turn, and action at
-  the request boundary; reject malformed, duplicated, and concurrent turns.
-- Choices remain A2UI v0.9.1 Row/Button/Text operations. Carry both creation
-  and component updates in an AG-UI `ACTIVITY_SNAPSHOT`, with
-  `activityType: "a2ui-surface"` and `content.a2ui_operations`.
-- assistant-ui converts that activity to its `present` tool UI. Its action
-  hook sends a selection as `forwardedProps.a2uiAction.userAction`. Validate
-  the action against the chat's pending choices and persist the selected
-  text as a normal user message. This is a completed tool turn followed by
-  a new user turn, not an agent approval/interrupt flow.
-- Canonical message snapshots reconcile persisted message IDs and server-side
-  action replies with the browser. Preserve pending choices on reload from
-  their saved tool call; never execute the tool again to reconstruct the UI.
+  registered Ruby tools. Validate the thread and new user turn at the request
+  boundary; reject stale buttons and malformed, duplicated, or concurrent turns.
+- `TOOL_CALL_RESULT` carries normalized picker options and the free-text flag.
+  On a button click, the user message carries the selected text and
+  `forwardedProps.runConfig.choiceToolCallId` identifies the pending picker.
+  Validate the text against that call before persisting it. Typed replies use the
+  normal user-message path without that metadata.
+- Canonical snapshots and page history keep only the latest unanswered picker
+  active. Restore it from its saved result and options without executing the tool.
 - Keep the same-origin session and CSRF check. Set `Content-Type:
   text/event-stream`, `Cache-Control: no-cache`, and `X-Accel-Buffering: no`.
 - A streaming request holds a Puma thread and a database connection. Size
@@ -263,9 +259,8 @@ SDK compatibility boundaries, and validation contract.
   so requests, subscriptions, and React roots do not leak between chats.
 - Use `HttpAgent` and `useAgUiRuntime` for the AG-UI connection. Do not add a
   custom SSE parser or duplicate assistant-ui's message/composer state machine.
-- Use assistant-ui primitives for the thread, messages, composer, and tool
-  UI. Register the library's generative `present` renderer and action hook
-  for A2UI; do not rebuild Row/Button/Text through direct DOM manipulation.
+- Use assistant-ui primitives for the thread, messages, and composer. Register
+  named tool renderers for structured results such as suggested replies and charts.
 - Use plain CSS in `app/assets/stylesheets/`, without a second design system.
   npm/esbuild builds into `app/assets/builds/`; only source and lockfiles are
   committed. Production serves fingerprinted Propshaft assets.

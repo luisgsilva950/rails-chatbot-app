@@ -6,6 +6,8 @@ export type ChatLabels = {
   sending: string;
   typing: string;
   choices: string;
+  choicePlaceholder: string;
+  choiceSend: string;
   error: string;
   invalidRequest: string;
   stale: string;

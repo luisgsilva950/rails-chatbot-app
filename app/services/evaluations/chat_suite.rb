@@ -8,15 +8,14 @@ class Evaluations::ChatSuite
       agent: Evaluations::ChatAdapter.new,
       agent_name: "ChatAgent",
       judge: EvaluationJudgeAgent,
-      version: "2"
+      version: "3"
     ) do
       evaluate(
-        :a2ui_choices,
-        using: RubyLLM::Evaluations::Evaluators.response_components(
-          protocol: "a2ui",
-          version: Ui::A2uiChoices::VERSION,
-          &Evaluations::A2uiChoicesCheck.method(:call)
-        )
+        :choice_picker,
+        using: RubyLLM::Evaluations::Evaluators.response_components(protocol: "ag-ui", version: "1.0") do |components, context|
+          [ { "options" => context.metadata.fetch(:expected_options), "allow_free_text" => false } ] ==
+            components.map { |component| component.fetch("payload") }
+        end
       )
 
       question(
@@ -46,7 +45,7 @@ class Evaluations::ChatSuite
         minimum_scores: {
           semantic_accuracy: 0.9,
           answer_relevancy: 0.9,
-          a2ui_choices: 1.0
+          choice_picker: 1.0
         },
         metadata: {
           expected_options: ServiceType::CATEGORIES.map(&:humanize)
