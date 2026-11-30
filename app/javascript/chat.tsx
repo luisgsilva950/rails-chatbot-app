@@ -78,7 +78,17 @@ function ChatTools({ children, disabled }: { children: React.ReactNode; disabled
     const ui = new JSONGenerativeUI({
       library: defaultGenerativeUILibrary,
       actions: createActionRegistry({
-        "a2ui:action": ({ payload }) => sendAction(payload),
+        "a2ui:action": ({ payload }) => {
+          if (payload.name !== "submit_free_text") return sendAction(payload);
+
+          // The inline field is a regular user reply, not a listed choice.
+          const context = payload.context;
+          if (!context || typeof context !== "object" || !("content" in context) ||
+              typeof context.content !== "string") return;
+
+          const reply = context.content.trim();
+          if (reply) aui.thread().append(reply);
+        },
       }),
     });
     const present = ui.present({ display: "standalone" });
@@ -91,7 +101,7 @@ function ChatTools({ children, disabled }: { children: React.ReactNode; disabled
         ),
       },
     };
-  }, [sendAction, disabled]);
+  }, [aui, sendAction, disabled]);
 
   return (
     <AuiProvider extends={aui} config={AuiConfig({ tools: Tools({ toolkit }) })}>

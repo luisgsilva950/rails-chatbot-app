@@ -42,8 +42,9 @@ automatically implement authorization, storage, or business operations.
 
 ## How a button is rendered and clicked
 
-1. The model calls `ui--suggest_choices` with two to five options. The existing
-   tool normalizes the options and returns an ordinary persisted tool result.
+1. The model calls `ui--suggest_choices` with two to five options and can set
+   `allow_free_text` when the listed replies are suggestions, not a closed set.
+   The tool normalizes the options and returns an ordinary persisted tool result.
    `ChatAgent` stops after that valid choice tool, avoiding an unnecessary
    follow-up provider call.
 2. `Ui::A2uiChoices` builds the existing A2UI v0.9.1 basic-catalog operations:
@@ -66,6 +67,11 @@ automatically implement authorization, storage, or business operations.
    `MESSAGES_SNAPSHOT` reconciles that message with the browser before the
    next reply. A reload reads the same persisted conversation and any still
    unanswered choice surface.
+
+When enabled, the surface also renders a bound `TextField` and a **Send reply**
+button. The client submits nonblank text as an ordinary user message, not as a
+`select_choice` action. Either kind of reply closes the picker. The main chat
+composer stays available whether or not the picker has an inline field.
 
 For example, the UI operations for **Wash** contain a Button whose child is
 the Text **Wash**, with `context: { content: "Wash" }`. That label is rendered
@@ -118,10 +124,8 @@ transport, interrupt mode, or durable reconnect mechanism is implemented.
   exercises the runtime/converter, Rails request flow, browser interaction,
   security checks, and production asset compilation.
 
-The application still emits its current Row/Button/Text choices profile.
-assistant-ui's wider generative vocabulary does not mean every component is
-available automatically through the basic A2UI catalog. New product controls
-still need a supported schema, renderer, action validation, and behavior tests.
+The choice surface uses basic-catalog components. Other product controls still
+need a supported schema, renderer, action validation, and behavior tests.
 
 ## Validation
 

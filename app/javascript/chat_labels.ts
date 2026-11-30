@@ -12,7 +12,6 @@ export type ChatLabels = {
   reload: string;
   empty: string;
   toolRunning: string;
-  toolComplete: string;
   toolError: string;
   user: string;
   assistant: string;

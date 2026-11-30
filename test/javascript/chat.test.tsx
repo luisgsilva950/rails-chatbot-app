@@ -15,7 +15,6 @@ const labels: ChatConfig["labels"] = {
   reload: "Reload conversation",
   empty: "Ask a question to get started.",
   toolRunning: "Working…",
-  toolComplete: "Completed",
   toolError: "Could not complete this step.",
   user: "You",
   assistant: "Assistant",
@@ -46,7 +45,15 @@ const textEvents = (text: string, messageId = "message-2") => [
   { type: "TEXT_MESSAGE_END", messageId },
 ];
 
-function choices(label = "Ruby") {
+function choices(label = "Ruby", allowFreeText = false) {
+  const freeText = [
+    { id: "root", component: "Column", children: ["options", "free-text-row"] },
+    { id: "free-text-row", component: "Row", children: ["free-text", "free-text-send"] },
+    { id: "free-text", component: "TextField", label: "Or type another answer…", value: { path: "/freeText" } },
+    { id: "free-text-send", component: "Button", child: "free-text-send-label",
+      action: { event: { name: "submit_free_text", context: { content: { path: "/freeText" } } } } },
+    { id: "free-text-send-label", component: "Text", text: "Send reply" },
+  ];
   return {
     id: "a2ui-surface-call-1",
     role: "activity" as const,
@@ -59,7 +66,8 @@ function choices(label = "Ruby") {
           updateComponents: {
             surfaceId: "choices-call-1",
             components: [
-              { id: "root", component: "Row", children: ["choice-0"] },
+              ...(allowFreeText ? freeText : []),
+              { id: allowFreeText ? "options" : "root", component: "Row", children: ["choice-0"] },
               { id: "choice-0", component: "Button", child: "label-0", action: { event: { name: "select_choice", context: { content: label } } } },
               { id: "label-0", component: "Text", text: label },
             ],
@@ -178,6 +186,43 @@ describe("Rails assistant-ui chat with the real AG-UI runtime", () => {
       choices(),
     ])} />);
     expect(await screen.findByRole("button", { name: "Ruby" })).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Or type another answer…" })).toBeNull();
+    expect(screen.getByRole("textbox", { name: labels.placeholder })).toBeTruthy();
+  });
+
+  it("sends the opt-in inline field as one normal reply and takes the answered picker out of the chat", async () => {
+    const events = stream();
+    const fetch = vi.fn().mockResolvedValue(events.response);
+    vi.stubGlobal("fetch", fetch);
+    const history = [
+      { id: "user-1", role: "user" as const, content: "What days work?" },
+      { id: "assistant-1", role: "assistant" as const, content: "Which day?" },
+    ];
+    render(<Chat csrfToken="csrf" config={config([...history, choices("Tomorrow", true)])} />);
+    const group = await screen.findByRole("group", { name: labels.choices });
+    const field = within(group).getByRole("textbox", { name: "Or type another answer…" });
+    const send = within(group).getByRole("button", { name: "Send reply" });
+    const user = userEvent.setup();
+    await user.click(send);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(within(group).getByRole("button", { name: "Tomorrow" })).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: labels.placeholder }) as HTMLTextAreaElement).disabled).toBe(false);
+    await user.type(field, "  Saturday morning  ");
+    await user.click(send);
+
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    const input = JSON.parse(fetch.mock.calls[0]![1].body);
+    const message = input.messages.at(-1);
+    expect(message).toMatchObject({ role: "user", content: "Saturday morning" });
+    expect(input.forwardedProps).not.toHaveProperty("a2uiAction");
+    await act(async () => {
+      events.send(started(input.runId), { type: "MESSAGES_SNAPSHOT", messages: [...history, message] },
+        ...textEvents("I can check Saturday."), finished(input.runId));
+      events.close();
+    });
+    expect(await screen.findByText("I can check Saturday.")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: labels.choices })).toBeNull();
+    expect(within(screen.getByRole("log")).getAllByText("Saturday morning")).toHaveLength(1);
   });
 
   it("renders tool progress without exposing tool arguments or results", async () => {
@@ -192,10 +237,13 @@ describe("Rails assistant-ui chat with the real AG-UI runtime", () => {
     expect(screen.queryByText(/hidden argument/)).toBeNull();
     await act(async () => {
       events.send({ type: "TOOL_CALL_END", toolCallId: "call-1" },
-        { type: "TOOL_CALL_RESULT", toolCallId: "call-1", messageId: "tool-1", role: "tool", content: "hidden result" }, finished());
+        { type: "TOOL_CALL_RESULT", toolCallId: "call-1", messageId: "tool-1", role: "tool", content: "hidden result" },
+        ...textEvents("Here is what I found."), finished());
       events.close();
     });
-    expect(await screen.findByText(labels.toolComplete)).toBeTruthy();
+    expect(await screen.findByText("Here is what I found.")).toBeTruthy();
+    expect(screen.queryByText(labels.toolRunning)).toBeNull();
+    expect(screen.queryByText("Completed")).toBeNull();
     expect(screen.queryByText(/hidden result/)).toBeNull();
   });
 
