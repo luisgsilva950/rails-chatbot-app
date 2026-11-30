@@ -57,11 +57,12 @@ is user input, not permission to execute an arbitrary tool or mutation.
 
 ## Inline charts
 
-The assistant can call `ui--render_chart` with a title, a measure, and ordered
-data points. The tool validates the series for a bar or line chart. Its
-ordinary AG-UI `TOOL_CALL_RESULT` feeds the built-in assistant-ui generative
-`Chart` component. Saved results restore the same chart on reload. Each chart
-also exposes its exact values.
+`ui--render_chart` plots confirmed daily revenue. The model chooses a bar or
+line chart and an inclusive date range of up to 24 days; it does not supply
+labels or numbers. Rails queries confirmed payments and builds the series in
+calendar order, filling days without payments with zero. The standard AG-UI
+`TOOL_CALL_RESULT` feeds the built-in assistant-ui `Chart`. Reloading shows the
+saved series, even if payments change later.
 
 ## Request and stream contract
 
