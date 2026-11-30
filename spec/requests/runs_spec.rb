@@ -100,9 +100,9 @@ RSpec.describe "AG-UI runs", type: :request do
     start = events.find { |event| event["toolCallName"] == "ui--render_chart" }
     result = events.find { |event| event["type"] == "TOOL_CALL_RESULT" && event["toolCallId"] == start.fetch("toolCallId") }
     render_args = events.find { |event| event["type"] == "TOOL_CALL_ARGS" && event["toolCallId"] == start.fetch("toolCallId") }
-    expect(JSON.parse(render_args.fetch("delta"))).to match(
-      chart_args.deep_stringify_keys.merge("file_path" => a_string_matching(%r{\Aresults/cash_flow--sales_days-[a-zA-Z0-9]+\.json\z}))
-    )
+    expect(JSON.parse(render_args.fetch("delta"))).to eq(chart_args.deep_stringify_keys.merge("source_tool" => "cash_flow--sales_days"))
+    expect(chat.messages.find(source_result.fetch("messageId").delete_prefix("message-")).spilled_path).to be_nil
+    expect(chat.ruby_llm_chat_files).to be_empty
     expect(JSON.parse(result.fetch("content"))).to eq(
       "chart_type" => "line", "title" => "Daily revenue", "value_label" => "BRL",
       "points" => [ { "label" => "2026-05-04", "value" => 0 }, { "label" => "2026-05-05", "value" => 125.5 } ],
@@ -139,14 +139,16 @@ RSpec.describe "AG-UI runs", type: :request do
     )
   end
 
-  it "charts the existing service catalog by category without leaking unselected fields" do
-    create(:service_type, name: "Wash one", category: "wash")
+  it "charts the full spilled catalog by category without leaking unselected fields" do
+    create(:service_type, name: "A long private name #{'x' * 12_000}", category: "wash")
     create(:service_type, name: "Wash two", category: "wash")
     create(:service_type, name: "Protection one", category: "protection")
+    source_tool = "scheduling--list_service_types"
+    chart_args = { chart_type: "bar", title: "Services by category", value_label: "services",
+      label_key: "category", aggregation: "count", order: "value_desc" }
     stub_gemini(
-      gemini_response(calls: [ [ "scheduling--list_service_types", {} ] ]),
-      render_chart_response("scheduling--list_service_types", { chart_type: "bar", title: "Services by category",
-        value_label: "services", label_key: "category", aggregation: "count", order: "value_desc" }),
+      gemini_response(calls: [ [ source_tool, {} ] ]),
+      render_chart_response(source_tool, chart_args),
       gemini_response(text: "Wash has the most services."),
       stream: true
     )
@@ -159,10 +161,20 @@ RSpec.describe "AG-UI runs", type: :request do
     expect(JSON.parse(result.fetch("content")).fetch("points")).to eq(
       [ { "label" => "wash", "value" => 2 }, { "label" => "protection", "value" => 1 } ]
     )
-    expect(response.body).not_to include("Wash one", "Wash two", "Protection one")
+    source = chat.messages.where(role: "tool").order(:id).first
+    expect(source.spilled_path).to start_with("results/scheduling--list_service_types-")
+    expect(response.body).not_to include("A long private name", "Wash two", "Protection one")
+
+    chat.with_file_store(tools: :read).file_store.delete(source.spilled_path)
+    turn_id = chat.messages.where(role: "user").pick(:id)
+    tool = Ui::RenderChartTool.new(chat: chat, turn_id: turn_id, source_tools: [ source_tool ])
+    expect(tool.execute(**chart_args, source_tool: source_tool)).to eq(error: "Chart data file not found. Run the query again.")
+    expect(Chat::AgUiHistory.new.call(chat)).to include(
+      a_hash_including("toolCallId" => start.fetch("toolCallId"), "content" => result.fetch("content"))
+    )
   end
 
-  it "keeps a full-size chart inline and replays it independently of the input file" do
+  it "keeps a full-size chart inline even when the query result is small" do
     args = { start_date: "2026-01-01", end_date: "2026-12-31", limit: 365 }
     chart_args = { chart_type: "line", title: "Daily revenue", value_label: "BRL", rows_key: "days", label_key: "date",
       value_key: "total_brl", fill_dates: { start_key: "start_date", end_key: "end_date" } }
@@ -181,21 +193,14 @@ RSpec.describe "AG-UI runs", type: :request do
     expect(JSON.parse(result.fetch("content")).fetch("points")).to eq(
       (Date.new(2026, 1, 1)..Date.new(2026, 12, 31)).map { |day| { "label" => day.iso8601, "value" => 0 } }
     )
-    source = chat.messages.where(role: "tool").order(:id).first
-    chat.with_file_store(tools: :read).file_store.delete(source.spilled_path)
+    expect(chat.ruby_llm_chat_files).to be_empty
     expect(Chat::AgUiHistory.new.call(chat)).to include(
       a_hash_including("toolCallId" => start.fetch("toolCallId"), "content" => result.fetch("content"))
     )
   end
 
   def render_chart_response(source, chart_args)
-    lambda do |request|
-      parts = JSON.parse(request.body).fetch("contents").flat_map { |message| message.fetch("parts") }
-      response = parts.filter_map { |part| part["functionResponse"] }.find { |part| part["name"] == source }
-      text = response.fetch("response").fetch("content").map { |part| part.fetch("text") }.join("\n\n")
-      message = RubyLLM::Message.new(role: :tool, content: text, tool_call_id: source)
-      gemini_response(calls: [ [ "ui--render_chart", chart_args.merge(file_path: message.spilled_path) ] ])
-    end
+    gemini_response(calls: [ [ "ui--render_chart", chart_args.merge(source_tool: source) ] ])
   end
 
   it "streams the normalized picker in a standard tool result and restores it from history" do

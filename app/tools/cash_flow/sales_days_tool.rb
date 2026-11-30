@@ -1,6 +1,4 @@
 class CashFlow::SalesDaysTool < ApplicationTool
-  inline_limit 1 # Save even short query results as chart input files.
-
   description "Lists days with confirmed payments and the total received per day. Use when the user asks which days had sales, revenue, receipts, or cash movement."
 
   parameters do

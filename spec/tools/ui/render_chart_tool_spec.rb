@@ -1,21 +1,34 @@
 require "rails_helper"
 
 RSpec.describe Ui::RenderChartTool do
-  subject(:tool) { described_class.new(file_store: store) }
+  subject(:tool) { described_class.new(chat: chat, turn_id: turn.id, source_tools: [ source_tool ]) }
 
-  let(:store) { RubyLLM::FileStore::Memory.new }
-  let(:file_path) { "results/query-test.json" }
-  let(:options) { { chart_type: "bar", title: "Catalog prices", value_label: "BRL", label_key: "group", value_key: "price" } }
+  let(:chat) { Chat.create!.with_file_store(tools: :read) }
+  let(:turn) { chat.messages.create!(role: "user", content: "Draw a chart.") }
+  let(:source_tool) { "scheduling--list_service_types" }
+  let(:options) do
+    { chart_type: "bar", source_tool: source_tool, title: "Catalog prices", value_label: "BRL", label_key: "group", value_key: "price" }
+  end
+
+  def query_call(conversation: chat, name: source_tool)
+    message = conversation.messages.create!(role: "assistant")
+    message.ruby_llm_tool_calls.create!(name: name, tool_call_id: SecureRandom.uuid)
+  end
+
+  def persist_result(content, conversation: chat, call: query_call(conversation: conversation))
+    call.update!(result: conversation.messages.create!(role: "tool", content: content))
+  end
 
   def render_rows(data, **changes)
-    store.write(file_path, data.to_json)
-    tool.execute(**options.merge(file_path: file_path, **changes))
+    turn
+    persist_result(data.to_json)
+    tool.execute(**options.merge(changes))
   end
 
   it "exposes a reference and transform, not model-supplied points" do
     properties = tool.parameters_schema.fetch("properties")
-    expect(properties.keys).to include("file_path", "label_key", "aggregation", "order", "fill_dates")
-    expect(properties).not_to have_key("points")
+    expect(properties.keys).to include("source_tool", "source_index", "label_key", "aggregation", "order", "fill_dates")
+    expect(properties.keys).not_to include("points", "file_path")
     expect(properties.dig("fill_dates", "properties").keys).to contain_exactly("start_key", "end_key")
   end
 
@@ -33,20 +46,42 @@ RSpec.describe Ui::RenderChartTool do
     )
   end
 
-  it "rejects files from another chat and invalid chart presentation" do
-    other_chat = Chat.create!.with_file_store
-    other_chat.file_store.write(file_path, "[]")
-    chat = Chat.create!.with_file_store
-    renderer = described_class.new(file_store: chat.file_store)
-    expect(renderer.execute(**options, file_path: file_path)).to eq(error: "Chart data file not found. Run the query again.")
-    expect(tool.execute(**options, file_path: "../query-test.json")).to eq(error: "Choose a JSON query result from the chat's files.")
-    expect(tool.execute(**options.merge(chart_type: "pie"), file_path: file_path)).to eq(error: "Choose a bar or line chart.")
-    expect(tool.execute(**options.merge(title: ""), file_path: file_path)).to eq(error: "Choose a chart title and unit.")
+  it "selects the last invocation by default and can chart an earlier invocation" do
+    turn
+    first_call = query_call
+    last_call = query_call
+    persist_result([ { group: "Detail", price: 50 } ].to_json, call: last_call)
+    persist_result([ { group: "Wash", price: 10 } ].to_json, call: first_call)
+
+    expect(tool.execute(**options).fetch(:points)).to eq([ { label: "Detail", value: 50 } ])
+    expect(tool.execute(**options, source_index: 1).fetch(:points)).to eq([ { label: "Wash", value: 10 } ])
+    expect(tool.execute(**options, source_index: 3)).to eq(error: "No matching query result in this turn. Run the query first.")
+  end
+
+  it "does not use a result from an earlier turn or another chat" do
+    persist_result([ { group: "Previous turn", price: 10 } ].to_json)
+    turn
+    other_chat = Chat.create!
+    persist_result([ { group: "Other chat", price: 20 } ].to_json, conversation: other_chat)
+    expect(tool.execute(**options)).to eq(error: "No matching query result in this turn. Run the query first.")
+  end
+
+  it "rejects unsupported sources, invalid indexes, and invalid chart presentation" do
+    turn
+    blocked_tool = "customer_lookup--find_customer_by_phone"
+    persist_result([ { group: "Private data", price: 10 } ].to_json, call: query_call(name: blocked_tool))
+    expect(tool.execute(**options.merge(source_tool: blocked_tool))).to eq(error: "Choose a supported chart source tool.")
+    [ 0, "1" ].each do |index|
+      expect(tool.execute(**options, source_index: index)).to eq(error: "Choose a positive source index or omit it for the last result.")
+    end
+    expect(tool.execute(**options.merge(chart_type: "pie"))).to eq(error: "Choose a bar or line chart.")
+    expect(tool.execute(**options.merge(title: ""))).to eq(error: "Choose a chart title and unit.")
   end
 
   it "reports invalid JSON without rendering misleading data" do
-    store.write(file_path, "not JSON")
-    expect(tool.execute(**options, file_path: file_path)).to eq(error: "The chart data file is not valid JSON.")
+    turn
+    persist_result("not JSON")
+    expect(tool.execute(**options)).to eq(error: "The query result is not valid JSON.")
   end
 
   it "rejects invalid records and plans instead of making up or dropping points" do

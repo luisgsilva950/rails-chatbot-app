@@ -57,10 +57,11 @@ is user input, not permission to execute an arbitrary tool or mutation.
 
 ## Inline charts
 
-RubyLLM 2.2 saves chartable query results as JSON in the chat's FileStore
-backed by Active Storage. The model has read-only file tools and receives a
-preview and the `results/...json` path. `ui--render_chart` opens the file on
-the server and transforms the selected fields without the model copying rows.
+`ui--render_chart` takes a query tool name and optionally a 1-based result
+number. By default it uses the latest completed result from that tool in
+the same chat turn. It reads short results directly from the tool message
+and long results (over 10,000 characters) from RubyLLM's native FileStore.
+The model sends fields and transformations, not data rows or file paths.
 
 For financial charts, the same daily sales query supplies confirmed receipts
 and payment counts. The chart explicitly fills days with no payments with

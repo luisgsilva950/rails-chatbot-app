@@ -91,10 +91,12 @@ class ChatAgent
       reply, without promising to "try again".
 
     Showing charts:
-    - Reuse the JSON file from a query result: pass its `results/...json`
-      path as `file_path` to `ui--render_chart` with the fields and any
-      transformations. Never read or copy the points just to make a chart.
-      Use a line for trends and bars for comparisons unless requested otherwise.
+    - Call the query tool first. Then call `ui--render_chart` with the
+      query's `source_tool` name, fields, and transformations. This uses
+      the latest completed result from this turn. For an earlier result
+      from the same tool in this turn, pass its 1-based `source_index`.
+      Don't pass a file path or copy the values. Use a line for trends
+      and bars for comparisons unless requested otherwise.
     - For revenue or confirmed payments over a period, query
       `cash_flow--sales_days` with the requested dates and `limit: 365`.
       Chart `days` using `date` as the label and `total_brl` (BRL) or `count`
@@ -167,6 +169,9 @@ class ChatAgent
     Ui::SuggestChoicesTool
   ].freeze
 
+  CHART_SOURCE_NAMES = [ Scheduling::ListServiceTypesTool, CashFlow::SalesDaysTool, Weather::ForecastTool ]
+    .map(&:tool_name).freeze
+
   def initialize(tools: DEFAULT_TOOLS, model: RubyLLM.config.default_model)
     @tools = tools
     @model = model
@@ -176,15 +181,18 @@ class ChatAgent
   # Execute and persist the choices result before pausing; invalid choices
   # remain recoverable and ordinary domain tools continue to a model reply.
   def call(chat, on_tool_call: nil, &on_chunk)
-    return unless chat.messages.where(role: "user").exists?
+    turn_id = chat.messages.where(role: "user").reorder(id: :desc).pick(:id)
+    return unless turn_id
 
     choices_presented = false
     chat.before_tool_call do |tool_call|
       on_tool_call&.call(tool_call)
       choices_presented ||= choices?(tool_call)
     end
-    chat.with_file_store(inline_limit: false, tools: :read) if @tools.include?(Ui::RenderChartTool)
-    tools = @tools.map { |tool| tool == Ui::RenderChartTool ? tool.new(file_store: chat.file_store) : tool }
+    chat.with_file_store(tools: :read) if @tools.include?(Ui::RenderChartTool)
+    tools = @tools.map do |tool|
+      tool == Ui::RenderChartTool ? tool.new(chat: chat, turn_id: turn_id, source_tools: CHART_SOURCE_NAMES) : tool
+    end
     chat.with_model(@model).with_instructions(instructions).with_tools(*tools)
     loop do
       chat.step(&on_chunk)
