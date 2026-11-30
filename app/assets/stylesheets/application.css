@@ -356,6 +356,14 @@ html:has(.chat), body:has(.chat) { overflow: hidden; }
 .chat-chart__threshold { width: 1rem; border-top: 2px dashed currentColor; }
 .chat-chart__threshold[data-dotted] { border-top-style: dotted; }
 .chat-chart__marker { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--fg); }
+.chat-chart__series-swatch {
+  display: inline-block;
+  width: 1rem;
+  margin-inline-end: 0.375rem;
+  border-top: 2px solid currentColor;
+  vertical-align: middle;
+}
+.chat-chart__series-swatch[data-dashed] { border-top-style: dashed; }
 
 /* ─── Choices ─────────────────────────────────────────────────────── */
 
