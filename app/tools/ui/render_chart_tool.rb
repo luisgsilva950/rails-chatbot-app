@@ -1,4 +1,6 @@
-class Ui::RenderChartTool < RubyLLM::Tool
+class Ui::RenderChartTool < ApplicationTool
+  publish_browser_result
+
   TYPES = %w[bar line].freeze
   MAX_DAYS = 24
 

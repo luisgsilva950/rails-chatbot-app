@@ -22,6 +22,7 @@ RSpec.describe Chat::ReplyStream do
     described_class.new.call(chat, io)
     events = ag_ui_events(io.string)
     results = events.select { |event| event["type"] == "TOOL_CALL_RESULT" }.map { |event| JSON.parse(event.fetch("content")) }
+    expect(results.first).to eq("status" => "completed")
     expect(results.last).to include("error" => a_string_including("2 distinct"))
     expect(results.none? { |result| result.key?("options") }).to be(true)
     expect(events.find { |event| event["type"] == "TEXT_MESSAGE_CONTENT" }.fetch("delta")).to eq("No revenue today.")

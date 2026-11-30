@@ -77,7 +77,10 @@ saved series, even if payments change later.
   interleaving provider results.
 - Every SSE `data:` frame contains an event with a `type`. Run/text/tool
   lifecycle events preserve ordering and IDs. `TOOL_CALL_END` ends streamed
-  arguments; `TOOL_CALL_RESULT` reports the executed result.
+  arguments. `TOOL_CALL_RESULT` reports completion. Only the chart and picker
+  publish their payloads; other results carry `{"status":"completed"}` in
+  both live events and saved history. RubyLLM and PostgreSQL still receive the
+  full result. Tool arguments and assistant replies are unchanged.
 - Successful runs finish with `RUN_FINISHED`. Failures use `RUN_ERROR` and a
   safe English message. Logs contain identifiers/error classes, not prompts,
   provider bodies, or secrets. The stream closes on success, error, and client

@@ -48,8 +48,7 @@ class Chat::AgUiEvents
 
     record = @chat.messages.order(:id).last
     parent_call = record.ruby_llm_parent_tool_call
-    picker = parent_call if parent_call.name == Chat::ReplyStream::CHOICES_TOOL
-    content = Chat::AgUiHistory.tool_content(record, picker: picker)
+    content = Chat::AgUiHistory.tool_content(record, parent_call, picker: parent_call.name == Chat::ReplyStream::CHOICES_TOOL)
     call(Events::ToolCallResultEvent.new(message_id: Chat::AgUiHistory.id(record),
       tool_call_id: message.tool_call_id, content: content))
   end
