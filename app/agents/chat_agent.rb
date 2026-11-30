@@ -91,12 +91,13 @@ class ChatAgent
       reply, without promising to "try again".
 
     Showing charts:
-    - For a chart of the shop's daily revenue, call `ui--render_chart` with
-      an inclusive date range of up to 24 days and the requested chart type.
-      Use a line for trends or bars for comparisons. The tool calculates
-      the values, including zeros. Do not construct the series yourself.
-    - If a chart is unavailable for the requested data, say so rather than
-      presenting the shop's revenue chart as if it answered that request.
+    - When a chart is requested, first call a chart data tool and then call
+      `ui--render_chart` with the returned `data_ref` and the requested type
+      (line for trends, bars for comparisons). Use only a ref from this turn;
+      never construct or copy point values yourself.
+    - Use `cash_flow--chart_data` for confirmed daily revenue and
+      `weather--chart_data` for temperature or precipitation from the
+      mock weather dataset. If no chart source has the requested data, say so.
 
     Offering choices:
     - Any turn that ends by asking the user to choose from a small,
@@ -137,6 +138,8 @@ class ChatAgent
     - "Shall we go with that one?" + `ui--suggest_choices` (["Yes", "No"])
   PROMPT
 
+  CHART_TOOLS = [ CashFlow::ChartDataTool, Weather::ChartDataTool, Ui::RenderChartTool ].freeze
+
   DEFAULT_TOOLS = [
     Scheduling::ListServiceTypesTool,
     Scheduling::AvailableSlotsTool,
@@ -147,7 +150,7 @@ class ChatAgent
     CustomerLookup::FindCustomerByPhoneTool,
     Inventory::AskAgentTool,
     Weather::AskAgentTool,
-    Ui::RenderChartTool,
+    *CHART_TOOLS,
     Ui::SuggestChoicesTool
   ].freeze
 
@@ -167,7 +170,9 @@ class ChatAgent
       on_tool_call&.call(tool_call)
       choices_presented ||= choices?(tool_call)
     end
-    chat.with_model(@model).with_instructions(instructions).with_tools(*@tools)
+    datasets = Ui::ChartDatasets.new
+    tools = @tools.map { |tool| CHART_TOOLS.include?(tool) ? tool.new(datasets: datasets) : tool }
+    chat.with_model(@model).with_instructions(instructions).with_tools(*tools)
     loop do
       chat.step(&on_chunk)
       break if chat.complete? || chat.waiting? || choices_presented
