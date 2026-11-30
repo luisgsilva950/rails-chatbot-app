@@ -1,4 +1,4 @@
-class Inventory::LowStockProductsTool < RubyLLM::Tool
+class Inventory::LowStockProductsTool < ApplicationTool
   description "Lists products whose current stock is at or below the configured minimum."
 
   parameters do

@@ -2,7 +2,7 @@
 # to the focused `WeatherAgent` sub-agent. The orchestrator (main chat)
 # only sees a single tool call with the natural-language answer — the
 # sub-agent's reasoning and intermediate tool calls stay isolated.
-class Weather::AskAgentTool < RubyLLM::Tool
+class Weather::AskAgentTool < ApplicationTool
   description "Asks the weather specialist. Use whenever the question involves weather, meteorological conditions, rain, or temperature — for past, present, or future dates, including when crossing weather with sales or appointments. Pass the full question in natural language; the specialist handles fetching data for the relevant day(s)."
 
   parameters do

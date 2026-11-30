@@ -254,7 +254,7 @@ describe("Rails assistant-ui chat with the real AG-UI runtime", () => {
     expect(within(screen.getByRole("log")).getAllByText("Saturday morning")).toHaveLength(1);
   });
 
-  it("renders tool progress without exposing tool arguments or results", async () => {
+  it("ends tool progress on a completion signal without adding a chat message", async () => {
     const events = stream();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(events.response));
     render(<Chat csrfToken="csrf" config={config()} />);
@@ -266,14 +266,14 @@ describe("Rails assistant-ui chat with the real AG-UI runtime", () => {
     expect(screen.queryByText(/hidden argument/)).toBeNull();
     await act(async () => {
       events.send({ type: "TOOL_CALL_END", toolCallId: "call-1" },
-        { type: "TOOL_CALL_RESULT", toolCallId: "call-1", messageId: "tool-1", role: "tool", content: "hidden result" },
+        { type: "TOOL_CALL_RESULT", toolCallId: "call-1", messageId: "tool-1", role: "tool", content: '{"status":"completed"}' },
         ...textEvents("Here is what I found."), finished());
       events.close();
     });
     expect(await screen.findByText("Here is what I found.")).toBeTruthy();
     expect(screen.queryByText(labels.toolRunning)).toBeNull();
     expect(screen.queryByText("Completed")).toBeNull();
-    expect(screen.queryByText(/hidden result/)).toBeNull();
+    expect(screen.queryByText(/"status":/)).toBeNull();
   });
 
   it.each(["RUN_ERROR", "HTTP error"])("shows a friendly error for %s and re-enables the composer", async (failure) => {

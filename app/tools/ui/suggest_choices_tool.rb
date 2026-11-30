@@ -1,6 +1,8 @@
 # Offers quick replies, optionally alongside free text. Rails persists either
 # kind of reply as an ordinary user message.
-class Ui::SuggestChoicesTool < RubyLLM::Tool
+class Ui::SuggestChoicesTool < ApplicationTool
+  publish_browser_result
+
   description "Offers two to five clickable replies in the chat. Ask the question in your message without repeating the buttons. Enable allow_free_text when the buttons are suggestions, not the full set of valid answers."
 
   MIN_OPTIONS = 2

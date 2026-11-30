@@ -1,7 +1,11 @@
-# Public browser history omits system instructions, thinking and provider metadata.
+# Browser history omits system instructions, thinking, provider metadata and private tool results.
 # The SDK models serialize the same canonical messages for bootstrapping and SSE.
 class Chat::AgUiHistory
   Types = AgUiProtocol::Core::Types
+  TOOL_COMPLETION = '{"status":"completed"}'.freeze
+  PUBLISHED_TOOL_NAMES = ChatAgent::DEFAULT_TOOLS.filter_map do |tool_class|
+    tool_class.new.name if tool_class.try(:browser_result_payload?)
+  end.freeze
 
   def call(chat, serialized: true)
     pending_picker_id = Ui::ChoicePicker.current(chat)&.id
@@ -13,8 +17,10 @@ class Chat::AgUiHistory
     message.client_message_id || "message-#{message.id}"
   end
 
-  def self.tool_content(message, picker:)
-    payload = Ui::ChoicePicker.payload(picker) if picker
+  def self.tool_content(message, call, picker:)
+    return TOOL_COMPLETION unless PUBLISHED_TOOL_NAMES.include?(call.name)
+
+    payload = Ui::ChoicePicker.payload(call) if picker
     payload ? payload.to_json : message.content.to_s
   end
 
@@ -44,7 +50,7 @@ class Chat::AgUiHistory
     call = message.ruby_llm_parent_tool_call
     return unless call
 
-    picker = call if call.id == pending_picker_id
-    Types::ToolMessage.new(id: self.class.id(message), content: self.class.tool_content(message, picker: picker), tool_call_id: call.tool_call_id)
+    content = self.class.tool_content(message, call, picker: call.id == pending_picker_id)
+    Types::ToolMessage.new(id: self.class.id(message), content: content, tool_call_id: call.tool_call_id)
   end
 end

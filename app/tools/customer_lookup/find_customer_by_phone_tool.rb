@@ -1,4 +1,4 @@
-class CustomerLookup::FindCustomerByPhoneTool < RubyLLM::Tool
+class CustomerLookup::FindCustomerByPhoneTool < ApplicationTool
   description "Finds a customer by phone number and returns their registered vehicles."
 
   parameters do

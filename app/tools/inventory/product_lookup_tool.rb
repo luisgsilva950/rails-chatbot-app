@@ -1,4 +1,4 @@
-class Inventory::ProductLookupTool < RubyLLM::Tool
+class Inventory::ProductLookupTool < ApplicationTool
   description "Searches inventory products by name or SKU. Partial, case-insensitive match."
 
   parameters do

@@ -1,4 +1,4 @@
-class CashFlow::DailyRevenueTool < RubyLLM::Tool
+class CashFlow::DailyRevenueTool < ApplicationTool
   description "Cash-flow summary for a single day: total received and breakdown by payment method."
 
   parameters do

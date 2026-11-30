@@ -1,4 +1,4 @@
-class Inventory::ProductsConsumedOnDatesTool < RubyLLM::Tool
+class Inventory::ProductsConsumedOnDatesTool < ApplicationTool
   description "Lists products consumed (stock movements with kind='out') on each of a given list of calendar dates. Use to find what was sold/used on specific days — e.g. when crossing top sales days with inventory consumption. Returns a bucket per requested date (empty if no movements)."
 
   MAX_DATES = 31
