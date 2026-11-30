@@ -9,6 +9,7 @@ import {
 import { useEffect } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { ChartToolResult } from "./chat_chart";
 import { useLabels, type ChatFailure } from "./chat_labels";
 
 export function ChatThread({ failure, clearError, chatUrl }: {
@@ -80,7 +81,10 @@ function ChatMessage() {
       </span>
       <span className="message__role">{label}</span>
       <div className="message__bubble" data-markdown={role === "assistant" ? "" : undefined}>
-        <MessagePrimitive.Parts components={{ Text: role === "user" ? PlainText : MarkdownText, tools: { Fallback: ToolStatus } }} />
+        <MessagePrimitive.Parts components={{
+          Text: role === "user" ? PlainText : MarkdownText,
+          tools: { by_name: { "ui--render_chart": ChartToolResult }, Fallback: ToolStatus },
+        }} />
       </div>
     </MessagePrimitive.Root>
   );

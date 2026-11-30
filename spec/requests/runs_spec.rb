@@ -45,6 +45,31 @@ RSpec.describe "AG-UI runs", type: :request do
     expect(response.body).not_to include("event:", '"chunk":', '"done":')
   end
 
+  it "streams an executed chart result and restores it from persisted AG-UI history" do
+    chart = { chart_type: "line", title: "Revenue by day", value_label: "BRL",
+              points: [ { label: "Mon", value: 0 }, { label: "Tue", value: 125.5 } ] }
+    provider = stub_gemini(
+      gemini_response(calls: [ [ "ui--render_chart", chart ] ]),
+      gemini_response(text: "Revenue rose on Tuesday."),
+      stream: true
+    )
+
+    post_run(ag_ui_input(chat, content: "Plot Monday and Tuesday revenue."))
+
+    expect(response).to have_http_status(:ok)
+    events = ag_ui_events(response.body)
+    start = events.find { |event| event["type"] == "TOOL_CALL_START" }
+    result = events.find { |event| event["type"] == "TOOL_CALL_RESULT" }
+    expect(start.fetch("toolCallName")).to eq("ui--render_chart")
+    expect(result.fetch("toolCallId")).to eq(start.fetch("toolCallId"))
+    expect(JSON.parse(result.fetch("content"))).to eq(chart.deep_stringify_keys)
+    expect(events.any? { |event| event["delta"] == "Revenue rose on Tuesday." }).to be(true)
+    expect(Chat::AgUiHistory.new.call(chat)).to include(
+      a_hash_including("role" => "tool", "toolCallId" => start.fetch("toolCallId"), "content" => result.fetch("content"))
+    )
+    expect(provider).to have_been_requested.twice
+  end
+
   it "streams complete tool lifecycles and native A2UI operations after successful execution" do
     activity = present_choices
     events = ag_ui_events(response.body)
