@@ -57,13 +57,23 @@ is user input, not permission to execute an arbitrary tool or mutation.
 
 ## Inline charts
 
-Chart data tools prepare a series on the server. For example,
-`cash_flow--chart_data` fills zero-revenue days, while `weather--chart_data`
-keeps only days with an observation from the mock weather dataset.
-The model passes their `data_ref` and a bar or line type to `ui--render_chart`,
-which does not know the data source. References are scoped to the current
-turn. The standard AG-UI `TOOL_CALL_RESULT` carries the final chart. Reloading
-shows that saved series, even if the source data changes later.
+`ui--render_chart` takes a query tool name and optionally a 1-based result
+number. By default it uses the latest completed result from that tool in
+the same chat turn. It reads short results directly from the tool message
+and long results (over 10,000 characters) from RubyLLM's native FileStore.
+The model sends fields and transformations, not data rows or file paths.
+
+For financial charts, the same daily sales query supplies confirmed receipts
+and payment counts. The chart explicitly fills days with no payments with
+zero and shows the average, maximum, and peak. It never fills a truncated
+query. The mock weather query uses the same renderer and leaves missing
+observations missing.
+
+The standard AG-UI `TOOL_CALL_RESULT` carries the final chart to assistant-ui,
+which renders it with Recharts. Hover, tap, or use the arrow keys to see
+exact values. Any source can add optional horizontal `thresholds` (e.g.,
+a budget limit) or point `markers` (e.g., a campaign launch). Reloading shows
+the saved chart without re-querying the source.
 
 ## Request and stream contract
 

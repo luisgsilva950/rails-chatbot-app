@@ -34,9 +34,10 @@ The chat uses assistant-ui's message, composer, and thread primitives with
 plain CSS. Rails still serves the pages and owns conversations, tools, and
 provider credentials. Node compiles browser assets; it is not a second backend.
 
-Suggested replies and inline charts arrive as AG-UI tool results. assistant-ui
-renders them using a fixed choice picker or its built-in chart. Button replies
-are saved as user messages; some pickers also accept a typed reply. See the
+Suggested replies and inline charts arrive as AG-UI tool results. The chat
+renders a fixed choice picker or an interactive Recharts chart. Financial
+charts mark the daily average, maximum, and peak day. Button replies are
+saved as user messages; some pickers also accept a typed reply. See the
 [AG-UI migration decision](docs/adr/0002-ag-ui-assistant-ui.md) for the round trip.
 
 ---
@@ -50,7 +51,7 @@ are saved as user messages; some pickers also accept a typed reply. See the
 
 ---
 
-Existing installations: read the [RubyLLM 2.1 migration guide](docs/ruby-llm-upgrade.md)
+Existing installations: read the [RubyLLM upgrade guide](docs/ruby-llm-upgrade.md)
 before upgrading the database.
 
 ## Local setup

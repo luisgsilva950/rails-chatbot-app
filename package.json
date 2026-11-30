@@ -12,13 +12,14 @@
   },
   "dependencies": {
     "@ag-ui/client": "1.0.5",
-    "@assistant-ui/generative-ui": "0.0.13",
     "@assistant-ui/react": "0.15.38",
     "@assistant-ui/react-ag-ui": "0.1.13",
     "@hotwired/turbo-rails": "8.0.23",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "react-is": "19.3.1",
     "react-markdown": "10.1.0",
+    "recharts": "3.11.3",
     "remark-gfm": "4.0.1",
     "zod": "4.6.7"
   },

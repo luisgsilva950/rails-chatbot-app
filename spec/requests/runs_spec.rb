@@ -44,12 +44,15 @@ RSpec.describe "AG-UI runs", type: :request do
     expect(response.body).not_to include("event:", '"chunk":', '"done":')
   end
 
-  it "sends only a completion signal to the browser while retaining the full data for the model" do
-    catalog_name = "Backend-only catalog data #{'x' * 12_000}"
+  it "gives the model a preview and stores the full result without sending either to the browser" do
+    catalog_name = "Backend-only catalog data #{'x' * 12_000} stored but not inline"
     create(:service_type, name: catalog_name)
     stub_gemini(gemini_response(calls: [ [ Scheduling::ListServiceTypesTool.new.name, {} ] ]), stream: true)
     model_followup = stub_gemini(gemini_response(text: "I found the service catalog."), stream: true)
-      .with { |request| request.body.include?(catalog_name) }
+      .with do |request|
+        request.body.include?("Backend-only catalog data") && request.body.include?("results/scheduling--list_service_types-") &&
+          !request.body.include?("stored but not inline")
+      end
 
     post_run
 
@@ -62,7 +65,9 @@ RSpec.describe "AG-UI runs", type: :request do
     expect(snapshot.fetch("messages")).to include(
       a_hash_including("id" => result.fetch("messageId"), "toolCallId" => result.fetch("toolCallId"), "content" => result.fetch("content"))
     )
-    expect(JSON.parse(chat.messages.find_by!(role: "tool").content).first.fetch("name")).to eq(catalog_name)
+    saved = chat.messages.find_by!(role: "tool")
+    file = chat.with_file_store(tools: :read).file_store.read(saved.spilled_path)
+    expect(JSON.parse(file).first.fetch("name")).to eq(catalog_name)
     expect(model_followup).to have_been_requested.once
 
     get chat_path(chat)
@@ -75,28 +80,35 @@ RSpec.describe "AG-UI runs", type: :request do
 
   it "streams a chart built from confirmed payments and reloads the saved series" do
     payment = create(:payment, paid_at: Time.zone.local(2026, 5, 5, 12), amount_cents: 12_550)
-    args = { start_date: "2026-05-04", end_date: "2026-05-05" }
+    args = { start_date: "2026-05-04", end_date: "2026-05-05", limit: 365 }
+    chart_args = { chart_type: "line", title: "Daily revenue", value_label: "BRL", rows_key: "days", label_key: "date",
+      value_key: "total_brl", annotate: true, fill_dates: { start_key: "start_date", end_key: "end_date" } }
     provider = stub_gemini(
-      gemini_response(calls: [ [ "cash_flow--chart_data", args ] ]),
-      render_chart_response("cash_flow--chart_data", "line"),
+      gemini_response(calls: [ [ "cash_flow--sales_days", args ] ]),
+      render_chart_response("cash_flow--sales_days", chart_args),
       gemini_response(text: "Revenue rose on Tuesday."),
       stream: true
     )
 
-    post_run(ag_ui_input(chat, content: "Plot Monday and Tuesday revenue."))
+    post_run(ag_ui_input(chat, content: "How much did we make on Monday and Tuesday?"))
 
     expect(response).to have_http_status(:ok)
     events = ag_ui_events(response.body)
-    source = events.find { |event| event["toolCallName"] == "cash_flow--chart_data" }
+    source = events.find { |event| event["toolCallName"] == "cash_flow--sales_days" }
     source_result = events.find { |event| event["type"] == "TOOL_CALL_RESULT" && event["toolCallId"] == source.fetch("toolCallId") }
     expect(source_result.fetch("content")).to eq(Chat::AgUiHistory::TOOL_COMPLETION)
     start = events.find { |event| event["toolCallName"] == "ui--render_chart" }
     result = events.find { |event| event["type"] == "TOOL_CALL_RESULT" && event["toolCallId"] == start.fetch("toolCallId") }
     render_args = events.find { |event| event["type"] == "TOOL_CALL_ARGS" && event["toolCallId"] == start.fetch("toolCallId") }
-    expect(JSON.parse(render_args.fetch("delta"))).to match("chart_type" => "line", "data_ref" => a_string_matching(/\A[0-9a-f-]{36}\z/))
+    expect(JSON.parse(render_args.fetch("delta"))).to eq(chart_args.deep_stringify_keys.merge("source_tool" => "cash_flow--sales_days"))
+    expect(chat.messages.find(source_result.fetch("messageId").delete_prefix("message-")).spilled_path).to be_nil
+    expect(chat.ruby_llm_chat_files).to be_empty
     expect(JSON.parse(result.fetch("content"))).to eq(
       "chart_type" => "line", "title" => "Daily revenue", "value_label" => "BRL",
-      "points" => [ { "label" => "2026-05-04", "value" => 0 }, { "label" => "2026-05-05", "value" => 125.5 } ]
+      "points" => [ { "label" => "2026-05-04", "value" => 0 }, { "label" => "2026-05-05", "value" => 125.5 } ],
+      "total" => 125.5,
+      "thresholds" => [ { "label" => "Average", "value" => 62.75 }, { "label" => "Maximum", "value" => 125.5 } ],
+      "markers" => [ { "label" => "Peak", "point_index" => 1 } ]
     )
     expect(events.any? { |event| event["delta"] == "Revenue rose on Tuesday." }).to be(true)
 
@@ -109,8 +121,9 @@ RSpec.describe "AG-UI runs", type: :request do
 
   it "streams a weather chart through the same renderer without model-supplied points" do
     stub_gemini(
-      gemini_response(calls: [ [ "weather--chart_data", { metric: "precipitation", start_date: "2026-04-24", end_date: "2026-04-27" } ] ]),
-      render_chart_response("weather--chart_data", "bar"),
+      gemini_response(calls: [ [ "weather--forecast", { start_date: "2026-04-24", end_date: "2026-04-27" } ] ]),
+      render_chart_response("weather--forecast", { chart_type: "bar", title: "Daily precipitation (mock data)",
+        value_label: "mm", rows_key: "days", label_key: "date", value_key: "precipitation_mm" }),
       gemini_response(text: "These are mock observations."),
       stream: true
     )
@@ -126,14 +139,68 @@ RSpec.describe "AG-UI runs", type: :request do
     )
   end
 
-  def render_chart_response(source, chart_type)
-    lambda do |request|
-      parts = JSON.parse(request.body).fetch("contents").flat_map { |message| message.fetch("parts") }
-      response = parts.filter_map { |part| part["functionResponse"] }.find { |part| part["name"] == source }
-      summary = JSON.parse(response.dig("response", "content", 0, "text"))
-      expect(summary).not_to have_key("points")
-      gemini_response(calls: [ [ "ui--render_chart", { chart_type: chart_type, data_ref: summary.fetch("data_ref") } ] ])
-    end
+  it "charts the full spilled catalog by category without leaking unselected fields" do
+    create(:service_type, name: "A long private name #{'x' * 12_000}", category: "wash")
+    create(:service_type, name: "Wash two", category: "wash")
+    create(:service_type, name: "Protection one", category: "protection")
+    source_tool = "scheduling--list_service_types"
+    chart_args = { chart_type: "bar", title: "Services by category", value_label: "services",
+      label_key: "category", aggregation: "count", order: "value_desc" }
+    stub_gemini(
+      gemini_response(calls: [ [ source_tool, {} ] ]),
+      render_chart_response(source_tool, chart_args),
+      gemini_response(text: "Wash has the most services."),
+      stream: true
+    )
+
+    post_run(ag_ui_input(chat, content: "Chart service counts by category."))
+
+    events = ag_ui_events(response.body)
+    start = events.find { |event| event["toolCallName"] == "ui--render_chart" }
+    result = events.find { |event| event["type"] == "TOOL_CALL_RESULT" && event["toolCallId"] == start.fetch("toolCallId") }
+    expect(JSON.parse(result.fetch("content")).fetch("points")).to eq(
+      [ { "label" => "wash", "value" => 2 }, { "label" => "protection", "value" => 1 } ]
+    )
+    source = chat.messages.where(role: "tool").order(:id).first
+    expect(source.spilled_path).to start_with("results/scheduling--list_service_types-")
+    expect(response.body).not_to include("A long private name", "Wash two", "Protection one")
+
+    chat.with_file_store(tools: :read).file_store.delete(source.spilled_path)
+    turn_id = chat.messages.where(role: "user").pick(:id)
+    tool = Ui::RenderChartTool.new(chat: chat, turn_id: turn_id, source_tools: [ source_tool ])
+    expect(tool.execute(**chart_args, source_tool: source_tool)).to eq(error: "Chart data file not found. Run the query again.")
+    expect(Chat::AgUiHistory.new.call(chat)).to include(
+      a_hash_including("toolCallId" => start.fetch("toolCallId"), "content" => result.fetch("content"))
+    )
+  end
+
+  it "keeps a full-size chart inline even when the query result is small" do
+    args = { start_date: "2026-01-01", end_date: "2026-12-31", limit: 365 }
+    chart_args = { chart_type: "line", title: "Daily revenue", value_label: "BRL", rows_key: "days", label_key: "date",
+      value_key: "total_brl", fill_dates: { start_key: "start_date", end_key: "end_date" } }
+    stub_gemini(
+      gemini_response(calls: [ [ "cash_flow--sales_days", args ] ]),
+      render_chart_response("cash_flow--sales_days", chart_args),
+      gemini_response(text: "No confirmed payments."),
+      stream: true
+    )
+
+    post_run(ag_ui_input(chat, content: "Chart revenue for 2026."))
+
+    events = ag_ui_events(response.body)
+    start = events.find { |event| event["toolCallName"] == "ui--render_chart" }
+    result = events.find { |event| event["type"] == "TOOL_CALL_RESULT" && event["toolCallId"] == start.fetch("toolCallId") }
+    expect(JSON.parse(result.fetch("content")).fetch("points")).to eq(
+      (Date.new(2026, 1, 1)..Date.new(2026, 12, 31)).map { |day| { "label" => day.iso8601, "value" => 0 } }
+    )
+    expect(chat.ruby_llm_chat_files).to be_empty
+    expect(Chat::AgUiHistory.new.call(chat)).to include(
+      a_hash_including("toolCallId" => start.fetch("toolCallId"), "content" => result.fetch("content"))
+    )
+  end
+
+  def render_chart_response(source, chart_args)
+    gemini_response(calls: [ [ "ui--render_chart", chart_args.merge(source_tool: source) ] ])
   end
 
   it "streams the normalized picker in a standard tool result and restores it from history" do
