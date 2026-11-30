@@ -1,4 +1,4 @@
-class CashFlow::SalesDaysTool < RubyLLM::Tool
+class CashFlow::SalesDaysTool < ApplicationTool
   description "Lists days with confirmed payments and the total received per day. Use when the user asks which days had sales, revenue, receipts, or cash movement."
 
   parameters do

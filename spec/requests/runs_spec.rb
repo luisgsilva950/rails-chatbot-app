@@ -44,6 +44,35 @@ RSpec.describe "AG-UI runs", type: :request do
     expect(response.body).not_to include("event:", '"chunk":', '"done":')
   end
 
+  it "sends only a completion signal to the browser while retaining the full data for the model" do
+    catalog_name = "Backend-only catalog data #{'x' * 12_000}"
+    create(:service_type, name: catalog_name)
+    stub_gemini(gemini_response(calls: [ [ Scheduling::ListServiceTypesTool.new.name, {} ] ]), stream: true)
+    model_followup = stub_gemini(gemini_response(text: "I found the service catalog."), stream: true)
+      .with { |request| request.body.include?(catalog_name) }
+
+    post_run
+
+    expect(response).to have_http_status(:ok)
+    expect(response.body).not_to include("Backend-only catalog data")
+    events = ag_ui_events(response.body)
+    result = events.find { |event| event["type"] == "TOOL_CALL_RESULT" }
+    expect(JSON.parse(result.fetch("content"))).to eq("status" => "completed")
+    snapshot = events.find { |event| event["type"] == "MESSAGES_SNAPSHOT" && event.fetch("messages").any? { |msg| msg["role"] == "tool" } }
+    expect(snapshot.fetch("messages")).to include(
+      a_hash_including("id" => result.fetch("messageId"), "toolCallId" => result.fetch("toolCallId"), "content" => result.fetch("content"))
+    )
+    expect(JSON.parse(chat.messages.find_by!(role: "tool").content).first.fetch("name")).to eq(catalog_name)
+    expect(model_followup).to have_been_requested.once
+
+    get chat_path(chat)
+
+    expect(response).to have_http_status(:ok)
+    expect(response.body).not_to include("Backend-only catalog data")
+    config = JSON.parse(Nokogiri::HTML(response.body).at_css("#chat-config").text)
+    expect(config.fetch("messages")).to include(a_hash_including("role" => "tool", "content" => result.fetch("content")))
+  end
+
   it "streams a chart built from confirmed payments and reloads the saved series" do
     payment = create(:payment, paid_at: Time.zone.local(2026, 5, 5, 12), amount_cents: 12_550)
     args = { start_date: "2026-05-04", end_date: "2026-05-05" }
