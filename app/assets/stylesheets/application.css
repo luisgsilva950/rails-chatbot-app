@@ -325,80 +325,37 @@ html:has(.chat), body:has(.chat) { overflow: hidden; }
 .message--assistant:has(.chat-chart) { width: 100%; max-width: 100%; }
 .message--assistant:has(.chat-chart) .message__bubble { flex: 1; }
 
-.chat-chart { margin: 0; overflow-wrap: anywhere; }
+.chat-chart { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .chat-chart figcaption span { color: var(--muted); }
-.chat-chart__readout { min-height: 1.625rem; padding-block: 0.125rem; }
-.chat-chart__readout span {
-  padding: 0.125rem 0.375rem;
-  border-radius: 0.25rem;
-  background: var(--bg);
+.chat-chart__plot { height: clamp(12rem, 36vw, 19rem); margin: 0.5rem 0; }
+.chat-chart .recharts-surface:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.chat-chart__tooltip {
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  background: var(--surface);
+  color: var(--fg);
   font-variant-numeric: tabular-nums;
 }
-.chat-chart__plot {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: 0.5rem;
-  margin: 0.25rem 0;
-}
-.chat-chart [data-aui="chart-frame"] { display: contents; }
-.chat-chart [data-aui="chart"] {
-  grid-area: 1 / 2;
-  display: block;
-  width: 100%;
-  height: clamp(12rem, 36vw, 19rem);
-  color: var(--primary);
-}
-.chat-chart [data-aui="chart-zero"] { color: var(--muted); }
-.chat-chart [data-aui="chart-ticks"],
-.chat-chart [data-aui="chart-xlabels"] { color: var(--muted); font-size: 0.7rem; }
-.chat-chart [data-aui="chart-ticks"] {
-  grid-area: 1 / 1;
+.chat-chart__annotations {
   display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  text-align: end;
-  line-height: 1;
-}
-.chat-chart [data-aui="chart-xlabels"] {
-  grid-area: 2 / 2;
-  display: flex;
-  gap: 0.125rem;
-  text-align: center;
-}
-.chat-chart [data-aui="chart-xlabels"] > div {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.chat-chart [data-aui-variant="line"] + [data-aui="chart-xlabels"]:has(> :nth-child(2)) > :first-child { text-align: start; }
-.chat-chart [data-aui-variant="line"] + [data-aui="chart-xlabels"]:has(> :nth-child(2)) > :last-child { text-align: end; }
-.chat-chart__points {
-  grid-area: 1 / 2;
-  display: flex;
-  z-index: 0;
-}
-.chat-chart__point {
-  position: relative;
-  flex: 1;
-  min-width: 0;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
   padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: crosshair;
+  margin: 0;
+  list-style: none;
+  font-size: 0.8rem;
+  color: var(--muted);
 }
-.chat-chart__point:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
-.chat-chart__point[data-active]::after {
-  position: absolute;
-  inset: 0 auto 0 var(--point-position, 50%);
-  border-left: 1px dashed var(--primary);
-  pointer-events: none;
-  content: "";
+.chat-chart__annotations strong { color: var(--fg); font-variant-numeric: tabular-nums; }
+.chat-chart__threshold, .chat-chart__marker {
+  display: inline-block;
+  margin-inline-end: 0.3rem;
+  vertical-align: middle;
 }
-/* Line points sit at both edges, unlike bars which sit at the centers of equal slots. */
-.chat-chart--line .chat-chart__point:first-child:not(:only-child) { flex: 0.5; --point-position: 0%; }
-.chat-chart--line .chat-chart__point:last-child:not(:only-child) { flex: 0.5; --point-position: 100%; }
+.chat-chart__threshold { width: 1rem; border-top: 2px dashed currentColor; }
+.chat-chart__threshold[data-dotted] { border-top-style: dotted; }
+.chat-chart__marker { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--fg); }
 
 /* ─── Choices ─────────────────────────────────────────────────────── */
 

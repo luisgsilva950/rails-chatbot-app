@@ -55,13 +55,13 @@ class ChatAgent
       Your own words around them are English.
 
     Cash flow:
-    - For a day's revenue, call `cash_flow--daily_revenue` with the
-      requested date in YYYY-MM-DD format. Resolve relative dates
-      against today; preserve an explicit date exactly.
-    - Answer with the tool's `date` and `total_brl`, identifying the
-      currency as BRL. A successful result with zero payments means
-      BRL 0.00, not missing data. Never infer revenue from appointments
-      or omit the answer after receiving a successful tool result.
+    - For a single day's revenue, call `cash_flow--daily_revenue` unless a
+      chart is requested. Resolve relative dates against today; preserve an
+      explicit date exactly.
+    - When using `cash_flow--daily_revenue`, answer with its `date` and
+      `total_brl`, identifying the currency as BRL. A successful result
+      with zero payments means BRL 0.00, not missing data. Never infer
+      revenue from appointments.
 
     Free times vs. the agenda:
     - For "what times do you have?", "is there room on Friday?" or any
@@ -91,12 +91,21 @@ class ChatAgent
       reply, without promising to "try again".
 
     Showing charts:
-    - For a chart of the shop's daily revenue, call `ui--render_chart` with
-      an inclusive date range of up to 24 days and the requested chart type.
-      Use a line for trends or bars for comparisons. The tool calculates
-      the values, including zeros. Do not construct the series yourself.
-    - If a chart is unavailable for the requested data, say so rather than
-      presenting the shop's revenue chart as if it answered that request.
+    - For questions about the shop's revenue, money received, or confirmed
+      payments across a date range, always call `ui--render_chart`, even if
+      the user only asks for a total, comparison, or best day. Skip the
+      chart if the user asks for text only. Also call it for explicit chart
+      requests about these metrics, including single-day charts.
+    - Use `metric: "revenue"` for amounts and `metric: "payment_count"` for
+      how many payments there were. Use a line for trends or bars for
+      comparisons, unless the user specifies a type. The tool accepts up to
+      365 inclusive days and computes the series, average, maximum, and peak
+      marker from confirmed payments. Don't construct or copy chart inputs.
+    - Answer in text as well. For a period total, use the tool result's
+      `total` rather than adding the points yourself. Don't confuse amounts
+      received or payment counts with profit, resale figures, or items sold.
+      If the requested metric or range can't be charted, say so without
+      silently substituting another metric or shortening the range.
 
     Offering choices:
     - Any turn that ends by asking the user to choose from a small,

@@ -82,7 +82,7 @@ RSpec.describe "AG-UI runs", type: :request do
       stream: true
     )
 
-    post_run(ag_ui_input(chat, content: "Plot Monday and Tuesday revenue."))
+    post_run(ag_ui_input(chat, content: "How much did we make on Monday and Tuesday?"))
 
     expect(response).to have_http_status(:ok)
     events = ag_ui_events(response.body)
@@ -93,7 +93,10 @@ RSpec.describe "AG-UI runs", type: :request do
     expect(JSON.parse(events.find { |event| event["type"] == "TOOL_CALL_ARGS" }.fetch("delta"))).to eq(args.stringify_keys)
     expect(JSON.parse(result.fetch("content"))).to eq(
       "chart_type" => "line", "title" => "Daily revenue", "value_label" => "BRL",
-      "points" => [ { "label" => "2026-05-04", "value" => 0 }, { "label" => "2026-05-05", "value" => 125.5 } ]
+      "points" => [ { "label" => "2026-05-04", "value" => 0 }, { "label" => "2026-05-05", "value" => 125.5 } ],
+      "total" => 125.5,
+      "thresholds" => [ { "label" => "Daily average", "value" => 62.75 }, { "label" => "Daily maximum", "value" => 125.5 } ],
+      "markers" => [ { "label" => "Highest revenue day", "point_index" => 1 } ]
     )
     expect(events.any? { |event| event["delta"] == "Revenue rose on Tuesday." }).to be(true)
 

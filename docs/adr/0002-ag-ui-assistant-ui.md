@@ -57,13 +57,20 @@ is user input, not permission to execute an arbitrary tool or mutation.
 
 ## Inline charts
 
-`ui--render_chart` plots confirmed daily revenue. The model chooses a bar or
-line chart and an inclusive date range of up to 24 days; it does not supply
-labels or numbers. Rails queries confirmed payments and builds the series in
-calendar order, filling days without payments with zero. The standard AG-UI
-`TOOL_CALL_RESULT` feeds the built-in assistant-ui `Chart`. Hover, tap, or use
-the arrow keys on chart points to read their exact values. Reloading shows the
-saved series, even if payments change later.
+`ui--render_chart` plots daily revenue or the number of confirmed payments over
+an inclusive period of up to 365 days, including days with zero activity.
+The model chooses the metric, dates, and bar or line view; Rails assembles the
+series and computes the daily average and maximum. A peak marker highlights
+the first day tied for the maximum and gives the tie count. A period with no
+payments has no peak marker.
+
+The standard AG-UI `TOOL_CALL_RESULT` carries the chart to assistant-ui, which
+renders it with Recharts. Hover, tap, or use the arrow keys to read exact point
+values. Any chart with this contract can include horizontal reference values
+(`thresholds`, e.g. a target or a budget limit) and annotations pinned to a
+point (`markers`, e.g. a stockout day or a campaign launch). These are
+optional; the renderer does not infer business rules from the data. Reloading
+shows the saved chart, even if payments change later.
 
 ## Request and stream contract
 
