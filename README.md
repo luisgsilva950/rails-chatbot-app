@@ -34,12 +34,10 @@ The chat uses assistant-ui's message, composer, and thread primitives with
 plain CSS. Rails still serves the pages and owns conversations, tools, and
 provider credentials. Node compiles browser assets; it is not a second backend.
 
-Suggested replies use [A2UI v0.9.1](https://a2ui.org/specification/v0.9.1-a2ui/)
-inside AG-UI activity events. assistant-ui converts the Row/Button/Text
-components to its generative UI and renders the actual React buttons. The
-selected action returns through the same AG-UI runtime and becomes a persisted
-user reply. See the [AG-UI migration decision](docs/adr/0002-ag-ui-assistant-ui.md)
-for the complete button round trip, wire contract, and library responsibilities.
+Suggested replies and inline charts arrive as AG-UI tool results. assistant-ui
+renders them using a fixed choice picker or its built-in chart. Button replies
+are saved as user messages; some pickers also accept a typed reply. See the
+[AG-UI migration decision](docs/adr/0002-ag-ui-assistant-ui.md) for the round trip.
 
 ---
 
@@ -169,7 +167,7 @@ JSON at the provider level. Version 0.3.0 adds structured response-component
 evaluation without new migrations or runtime dependencies. Existing PostgreSQL
 history and copied migrations remain unchanged; no database reset is required.
 The booking case uses the gem's response-component evaluator to score the
-actual A2UI envelopes emitted by the application's SSE transport.
+actual suggested-reply tool result carried by AG-UI.
 
 Cases live in `Evaluations::ChatSuite`: daily revenue accuracy and exact tool
 arguments, booking clarification for both service and preferred day without
@@ -180,21 +178,16 @@ missing data. Semantic accuracy and answer relevancy must each reach 0.9;
 declared ordered action traces must match exactly.
 `Evaluations::ChatAdapter` runs `Chat::ReplyStream` → `Chat::Replier` →
 `ChatAgent` in a rollback-only transaction, preserving existing chats and
-business records. It captures streamed text and A2UI messages and reads
+business records. It captures streamed text and the picker tool result and reads
 persisted tool calls; it never reconstructs UI evidence from tool arguments.
-The booking case requires `a2ui_choices: 1.0` independently of the answer
-judges. `Evaluations::A2uiChoicesCheck` validates v0.9.1 envelope order, catalog
-and surface IDs, unique component IDs, linked Row/Button/Text choices, the
-expected service categories, and matching `select_choice` action context.
-Missing or incorrect UI fails even if the text scores perfectly. The check
-returns a boolean; the gem converts it to a score of 0 or 1 and supplies its
-own diagnostics for missing components or a protocol-version mismatch.
+The booking case requires `choice_picker: 1.0` independently of the answer
+judges. It checks that the emitted picker contains the expected service
+categories in order and is a closed set. Missing or incorrect choices fail
+even if the text scores perfectly.
 
 Raw component evidence and the UI score are retained in the dashboard and
-exports. Suite version 2 covers this choices contract; bump it when changing
-the contract, not for an equivalent refactor. This checks the literal choices
-profile, not the entire A2UI catalog or actual browser clicks. Browser checks
-remain necessary for rendering and interaction. Rollback cannot undo external
+exports. Suite version 3 covers the AG-UI picker result. Browser checks remain
+necessary for rendering and interaction. Rollback cannot undo external
 HTTP side effects; use non-sensitive local business data and read-only tools.
 
 The command persists evidence before exiting nonzero for unmet thresholds,

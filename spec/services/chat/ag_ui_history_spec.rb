@@ -19,14 +19,26 @@ RSpec.describe Chat::AgUiHistory do
     expect(described_class.new.call(chat)).to eq([ { "id" => "message-#{user.id}", "role" => "user", "content" => "Hello" } ])
   end
 
-  it "does not restore choices that have no persisted result" do
-    stored_choices(options: [ "Wash", "Polish" ], completed: false)
-    expect(described_class.new.call(chat).none? { |message| message["role"] == "activity" }).to be(true)
+  it "restores pending legacy choices from saved arguments without running the tool" do
+    call = stored_choices(options: [ " Wash ", "Polish", "Wash" ])
+    result = described_class.new.call(chat).last
+    expect(result).to include("role" => "tool", "toolCallId" => call.tool_call_id)
+    expect(JSON.parse(result.fetch("content"))).to eq("options" => [ "Wash", "Polish" ], "allow_free_text" => false)
   end
 
-  it "does not restore choices with invalid persisted options" do
-    stored_choices(options: [ "Wash", " " ])
-    expect(described_class.new.call(chat).none? { |message| message["role"] == "activity" }).to be(true)
+  it "does not restore choices that have no persisted result" do
+    stored_choices(options: [ "Wash", "Polish" ], completed: false)
+    expect(described_class.new.call(chat).map { |message| message.fetch("role") }).to eq([ "assistant" ])
+  end
+
+  it "does not expose a picker or accept a button reply for invalid persisted options" do
+    call = stored_choices(options: [ "Wash", " " ])
+    expect(described_class.new.call(chat).last).to include("role" => "tool", "content" => "Presented choices")
+
+    input = ag_ui_input(chat, content: "Wash")
+    input[:forwardedProps] = { runConfig: { choiceToolCallId: call.tool_call_id } }
+    expect { Chat::RunInput.new.call(chat, input.deep_stringify_keys) }.to raise_error(Chat::RunInput::Conflict)
+    expect(chat.messages.where(role: "user")).to be_empty
   end
 
   it "rejects a non-object input without persisting anything" do

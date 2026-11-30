@@ -20,7 +20,7 @@ There are no background jobs or Redis.
 - `app/services/chat/`: AG-UI input/history, reply entry point, and SSE transport.
 - `app/agents/`: main chat, inventory, weather, and evaluation judge agents.
 - `app/tools/`: scheduling, cash-flow, customer, inventory, weather, and UI tools.
-- `app/javascript/`: assistant-ui runtime, native A2UI rendering, and tests.
+- `app/javascript/`: assistant-ui runtime, named tool renderers, and tests.
 - `config/locales/en.yml`: user-facing strings.
 - `spec/`: RSpec request, service, agent, and tool tests.
 - `docs/adr/`: decisions; read relevant ADRs before changing their contracts.

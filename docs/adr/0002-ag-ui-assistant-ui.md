@@ -20,9 +20,8 @@ its browser implementation with an assistant-ui React island. Turbo still
 handles Rails page navigation. esbuild bundles npm dependencies through
 jsbundling-rails; styling remains ordinary CSS.
 
-There is one active protocol and renderer. The former form message endpoint,
-`chunk` / `tool` / `done` payloads, named `a2ui` SSE events, Stimulus chat
-controller, and hand-written A2UI DOM renderer are removed.
+There is one active protocol: AG-UI. The former form message endpoint, custom
+SSE payloads, Stimulus chat controller, and A2UI choice surfaces are removed.
 
 ## Responsibilities
 
@@ -30,57 +29,31 @@ controller, and hand-written A2UI DOM renderer are removed.
 | --- | --- |
 | RubyLLM and `ChatAgent` | Model/provider access, tools, persisted messages, and the step loop |
 | `Chat::ReplyStream` and `ag-ui-protocol` | Translate real agent callbacks into typed, encoded AG-UI SSE events |
-| `HttpAgent` and `useAgUiRuntime` | Consume the stream, update assistant-ui state, and submit turns/actions |
-| assistant-ui primitives | Render the thread, messages, composer, loading, and errors |
-| assistant-ui generative UI | Convert A2UI surfaces and render their registered React components |
+| `HttpAgent` and `useAgUiRuntime` | Consume the stream, update assistant-ui state, and submit user turns |
+| assistant-ui | Render the thread, composer, and named tool results such as the picker and chart |
 | Rails and PostgreSQL | Validate input, protect CSRF, own history, reject duplicates/concurrent turns |
 
-AG-UI standardizes communication. A2UI describes a component tree inside that
-communication. assistant-ui renders the tree. These responsibilities remain
-separate; installing a transport protocol does not provide arbitrary UI or
-automatically implement authorization, storage, or business operations.
+Tool results carry data, not component trees. The application registers a
+renderer for each user-facing tool result it supports.
 
 ## How a button is rendered and clicked
 
 1. The model calls `ui--suggest_choices` with two to five options and can set
    `allow_free_text` when the listed replies are suggestions, not a closed set.
-   The tool normalizes the options and returns an ordinary persisted tool result.
-   `ChatAgent` stops after that valid choice tool, avoiding an unnecessary
-   follow-up provider call.
-2. `Ui::A2uiChoices` builds the existing A2UI v0.9.1 basic-catalog operations:
-   a `createSurface`, then `updateComponents` containing a root `Row`, a
-   `Button` per option, and its `Text` label. The button action is
-   `select_choice`, with the selected reply in `context.content`.
-3. Rails sends those operations inside one AG-UI `ACTIVITY_SNAPSHOT`, with
-   `activityType: "a2ui-surface"` and `content.a2ui_operations`. Ordinary text
-   and tool events use the same typed AG-UI stream.
-4. `useAgUiRuntime` converts the surface into a synthetic `present` tool part.
-   The registered `JSONGenerativeUI` renderer and its component library render
-   the Row/Button/Text data as React elements. Application code no longer
-   creates those buttons with `document.createElement` or parses SSE frames.
-5. Clicking a rendered button invokes the registered `a2ui:action` handler.
-   `useAgUiSendA2uiAction` starts a new run with the action under
-   `forwardedProps.a2uiAction.userAction`, including surface/component IDs,
-   timestamp, and selected content.
-6. Rails validates the action against the chat's current pending choices and
-   persists the selection as one ordinary user message. A canonical
-   `MESSAGES_SNAPSHOT` reconciles that message with the browser before the
-   next reply. A reload reads the same persisted conversation and any still
-   unanswered choice surface.
+   `ChatAgent` stops after the tool succeeds.
+2. Rails sends `{ options, allow_free_text }` in the standard AG-UI
+   `TOOL_CALL_RESULT`. assistant-ui passes it to the fixed React picker
+   registered for `ui--suggest_choices`.
+3. Clicking **Wash** appends a normal user message with text `Wash`. The client
+   also sets `forwardedProps.runConfig.choiceToolCallId`. Rails checks that
+   the call belongs to the pending picker and that `Wash` is a valid option.
+4. The canonical message snapshot reconciles the user reply and retires the
+   answered picker. An unanswered picker is restored from persisted history
+   on reload without running the tool again.
 
-When enabled, the surface also renders a bound `TextField` and a **Send reply**
-button. The client submits nonblank text as an ordinary user message, not as a
-`select_choice` action. Either kind of reply closes the picker. The main chat
-composer stays available whether or not the picker has an inline field.
-
-For example, the UI operations for **Wash** contain a Button whose child is
-the Text **Wash**, with `context: { content: "Wash" }`. That label is rendered
-by the library, and clicking it records the user text **Wash**. The action is
-user input; it does not authorize arbitrary tool calls or database mutations.
-
-The `present` part is a frontend representation of an activity. It is not a
-new LLM tool call and is not replayed into model history. The real
-`ui--suggest_choices` call/result remain in the server's conversation history.
+The optional inline text field and the main composer send normal replies
+without choice metadata. Either kind of reply closes the picker. A choice
+is user input, not permission to execute an arbitrary tool or mutation.
 
 ## Inline charts
 
@@ -95,9 +68,9 @@ also exposes its exact values.
 - `POST /chats/:chat_id/runs` accepts JSON `RunAgentInput`; the response is
   `text/event-stream`. The browser sends the Rails CSRF header and same-origin
   session cookies.
-- The route's chat must match `threadId`. Rails accepts a new user turn or a
-  validated A2UI action; uploaded assistant/system messages, tool results,
-  and tool definitions cannot overwrite server history or register tools.
+- The route's chat must match `threadId`. Rails accepts a new user turn and
+  validates button metadata when present. Uploaded assistant/system messages,
+  tool results, and tool definitions cannot overwrite server history or register tools.
 - Stable message/run identities prevent duplicated user turns. Runs on one
   chat are serialized; a conflicting request is rejected instead of
   interleaving provider results.
@@ -122,36 +95,30 @@ transport, interrupt mode, or durable reconnect mechanism is implemented.
   replace several private payload shapes and a hand-written stream parser.
 - **Consistent UI state:** assistant-ui owns streamed messages and composer
   behavior, while Rails remains authoritative for persistence.
-- **Reusable rendering:** A2UI choices use the library's converter and React
-  components, providing a foundation for additional supported controls.
+- **Reusable rendering:** fixed, named renderers consume standard tool results
+  without a second wire protocol.
 - **Clearer lifecycle and errors:** tool arguments, execution results, message
   completion, and run failure are explicit protocol events.
 - **Incremental extensibility:** another supported component or registered
   renderer can be added without inventing another SSE event name.
 - **Repeatable builds:** both ecosystems have committed lockfiles, and CI
-  exercises the runtime/converter, Rails request flow, browser interaction,
+  exercises the runtime, Rails request flow, browser interaction,
   security checks, and production asset compilation.
-
-The choice surface uses basic-catalog components. Other product controls still
-need a supported schema, renderer, action validation, and behavior tests.
 
 ## Validation
 
 Request and service specs cover event lifecycle, real tool execution,
 authoritative history, selection persistence, invalid requests, duplicate and
 concurrent submissions, errors, and stream closure. Evaluations continue to
-capture the real transport's A2UI operations rather than reconstructing
-evidence from tool arguments.
+score the actual picker tool result carried by AG-UI.
 
-Frontend integration tests use the actual `HttpAgent`, assistant-ui runtime,
-A2UI converter, and generative renderer, stubbing only HTTP. A headless browser
-test exercises Rails end to end: type a message, see the reply/buttons, click
-a choice, and reload persisted history. Provider HTTP is mocked in automated
-tests; no paid model request or credential is required.
+Frontend integration tests use the actual `HttpAgent` and assistant-ui runtime,
+stubbing only HTTP. A headless browser test exercises Rails end to end: type a
+message, see the reply/buttons, click a choice, and reload persisted history.
+Provider HTTP is mocked; no paid model request or credential is required.
 
 ## References
 
 - [AG-UI protocol and Ruby SDK](https://github.com/ag-ui-protocol/ag-ui/tree/main/sdks/community/ruby)
 - [assistant-ui AG-UI runtime](https://www.assistant-ui.com/docs/runtimes/ag-ui/overview)
-- [assistant-ui A2UI integration](https://www.assistant-ui.com/docs/tools/a2ui)
 - [Rails JavaScript bundling](https://github.com/rails/jsbundling-rails)
