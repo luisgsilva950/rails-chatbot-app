@@ -57,13 +57,22 @@ is user input, not permission to execute an arbitrary tool or mutation.
 
 ## Inline charts
 
-Chart data tools prepare a series on the server. For example,
-`cash_flow--chart_data` fills zero-revenue days, while `weather--chart_data`
-keeps only days with an observation from the mock weather dataset.
-The model passes their `data_ref` and a bar or line type to `ui--render_chart`,
-which does not know the data source. References are scoped to the current
-turn. The standard AG-UI `TOOL_CALL_RESULT` carries the final chart. Reloading
-shows that saved series, even if the source data changes later.
+The model chooses a source tool, then passes its `data_ref` and a bar or line
+type to `ui--render_chart`. A reference is valid only in the current turn.
+The renderer does not query data sources or calculate domain statistics.
+
+`cash_flow--chart_data` prepares daily revenue or confirmed payment counts for
+up to 365 inclusive days. It includes zero days when calculating the total,
+daily average, and maximum. It marks the first peak day, including the
+number of days tied for the peak, and omits the marker if there are no
+payments. `weather--chart_data` keeps only observed days from the mock
+weather dataset and adds no annotations.
+
+The standard AG-UI `TOOL_CALL_RESULT` carries the final chart to assistant-ui,
+which renders it with Recharts. Hover, tap, or use the arrow keys to see
+exact values. Any source can add optional horizontal `thresholds` (e.g.,
+a budget limit) or point `markers` (e.g., a campaign launch). Reloading shows
+the saved chart without re-querying the source.
 
 ## Request and stream contract
 

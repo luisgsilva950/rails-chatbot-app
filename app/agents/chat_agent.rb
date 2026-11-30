@@ -95,9 +95,16 @@ class ChatAgent
       `ui--render_chart` with the returned `data_ref` and the requested type
       (line for trends, bars for comparisons). Use only a ref from this turn;
       never construct or copy point values yourself.
-    - Use `cash_flow--chart_data` for confirmed daily revenue and
-      `weather--chart_data` for temperature or precipitation from the
-      mock weather dataset. If no chart source has the requested data, say so.
+    - Use `cash_flow--chart_data` for daily revenue or confirmed payments
+      (up to 365 inclusive days). Choose `metric: "revenue"` for amounts
+      received and `metric: "payment_count"` for the number of payments.
+      For these questions over a period, show the chart even when the user
+      only asks for a total or a best day, unless they ask for text only.
+      Answer in text too; for a period total, use the source tool's `total`.
+      Don't treat revenue as profit or a payment count as items sold.
+    - For a weather chart, use `weather--chart_data` for temperature or
+      precipitation from the mock dataset. If no source can chart the data
+      or date range, say so instead of substituting data or shortening it.
 
     Offering choices:
     - Any turn that ends by asking the user to choose from a small,
