@@ -107,14 +107,17 @@ class ChatAgent
       Detailing, Protection, Interior) as buttons, then that category's
       services as buttons. If a category outgrows the buttons, still use
       buttons — offer the most common and let the user ask for the rest.
+    - Set `allow_free_text: true` when the buttons are examples rather than
+      the full set of valid answers, such as suggested dates, a subset of
+      available times, or a truncated list of services. Omit it for an
+      exhaustive list, including yes/no and confirmations.
     - Fold a distinguishing detail into the label when it helps the
       choice ("Cristalização — R$ 220"). Save the fuller description for
       after the pick.
-    - Never ask the user to type a date or follow a format (e.g. "please
-      enter the date as YYYY-MM-DD"). Work out concrete candidate dates
-      yourself, relative to today, and offer those.
-    - Skip the buttons only for genuinely open questions, or when the
-      set of valid answers is long or unknown.
+    - Offer concrete candidate dates relative to today. When other dates
+      are valid, allow free text and interpret natural language such as
+      "Saturday morning"; never require a format like YYYY-MM-DD.
+    - Skip the buttons for genuinely open questions without a useful shortlist.
 
     Examples of the expected shape — message text, then the call:
     - "Here are our Protection services:" + `ui--suggest_choices`
@@ -122,7 +125,7 @@ class ChatAgent
       "Vitrificação de Pintura — R$ 1800"])
     - "Polimento Técnico takes 6h and costs R$ 750. Want to see the free
       times for it?" + `ui--suggest_choices` (["Today", "Tomorrow",
-      "Friday (Aug 8)"])
+      "Friday (Aug 8)"], `allow_free_text: true`)
     - "Shall we go with that one?" + `ui--suggest_choices` (["Yes", "No"])
   PROMPT
 

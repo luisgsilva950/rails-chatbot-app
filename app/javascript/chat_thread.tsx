@@ -97,9 +97,7 @@ function MarkdownText({ text }: TextMessagePartProps) {
 
 function ToolStatus({ status, isError }: ToolCallMessagePartProps) {
   const labels = useLabels();
-  return (
-    <p className="tool-status">
-      {isError ? labels.toolError : status.type === "running" ? labels.toolRunning : labels.toolComplete}
-    </p>
-  );
+  if (!isError && status.type !== "running") return null;
+
+  return <p className="tool-status">{isError ? labels.toolError : labels.toolRunning}</p>;
 }

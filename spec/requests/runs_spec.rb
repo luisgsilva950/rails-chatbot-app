@@ -8,9 +8,9 @@ RSpec.describe "AG-UI runs", type: :request do
     post chat_runs_path(chat), params: payload, as: :json
   end
 
-  def present_choices
+  def present_choices(**settings)
     stub_gemini(gemini_response(text: "Which service?", calls: [
-      [ Chat::ReplyStream::CHOICES_TOOL, { options: [ " Wash ", "Polish", "Wash" ] } ]
+      [ Chat::ReplyStream::CHOICES_TOOL, { options: [ " Wash ", "Polish", "Wash" ], **settings } ]
     ]), stream: true)
     post_run
     ag_ui_events(response.body).find { |event| event["type"] == "ACTIVITY_SNAPSHOT" }
@@ -69,6 +69,26 @@ RSpec.describe "AG-UI runs", type: :request do
     expect(Chat::AgUiHistory.new.call(chat).last).to include("id" => activity.fetch("messageId"), "role" => "activity", "content" => activity.fetch("content"))
     expect(chat.messages.last.role).to eq("tool")
     expect(a_request(:post, %r{generativelanguage.googleapis.com})).to have_been_made.once
+  end
+
+  it "streams and restores an opt-in text field, then clears it after a normal user reply" do
+    activity = present_choices(allow_free_text: true)
+    result = ag_ui_events(response.body).find { |event| event["type"] == "TOOL_CALL_RESULT" }
+    expect(result.fetch("content")).to include("free-text field")
+    update = activity.fetch("content").fetch("a2ui_operations").last.fetch("updateComponents")
+    components = update.fetch("components").index_by { |component| component.fetch("id") }
+    expect(components.fetch("free-text")).to include("component" => "TextField", "value" => { "path" => "/freeText" })
+    expect(components.fetch("free-text-send").fetch("action"))
+      .to eq("event" => { "name" => "submit_free_text", "context" => { "content" => { "path" => "/freeText" } } })
+    expect(Chat::AgUiHistory.new.call(chat).last).to include("role" => "activity", "content" => activity.fetch("content"))
+
+    stub_gemini(gemini_response(text: "I can check Saturday."), stream: true)
+    post_run(ag_ui_input(chat, id: "free-text-client", content: "Saturday morning", run_id: "free-text-run"))
+
+    expect(response).to have_http_status(:ok)
+    expect(chat.messages.where(role: "user").order(:id).pluck(:client_message_id, :content).last)
+      .to eq([ "free-text-client", "Saturday morning" ])
+    expect(Chat::AgUiHistory.new.call(chat).none? { |message| message["role"] == "activity" }).to be(true)
   end
 
   it "persists a native button action exactly once and removes its answered surface" do
