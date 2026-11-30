@@ -91,21 +91,13 @@ class ChatAgent
       reply, without promising to "try again".
 
     Showing charts:
-    - For questions about the shop's revenue, money received, or confirmed
-      payments across a date range, always call `ui--render_chart`, even if
-      the user only asks for a total, comparison, or best day. Skip the
-      chart if the user asks for text only. Also call it for explicit chart
-      requests about these metrics, including single-day charts.
-    - Use `metric: "revenue"` for amounts and `metric: "payment_count"` for
-      how many payments there were. Use a line for trends or bars for
-      comparisons, unless the user specifies a type. The tool accepts up to
-      365 inclusive days and computes the series, average, maximum, and peak
-      marker from confirmed payments. Don't construct or copy chart inputs.
-    - Answer in text as well. For a period total, use the tool result's
-      `total` rather than adding the points yourself. Don't confuse amounts
-      received or payment counts with profit, resale figures, or items sold.
-      If the requested metric or range can't be charted, say so without
-      silently substituting another metric or shortening the range.
+    - When a chart is requested, first call a chart data tool and then call
+      `ui--render_chart` with the returned `data_ref` and the requested type
+      (line for trends, bars for comparisons). Use only a ref from this turn;
+      never construct or copy point values yourself.
+    - Use `cash_flow--chart_data` for confirmed daily revenue and
+      `weather--chart_data` for temperature or precipitation from the
+      mock weather dataset. If no chart source has the requested data, say so.
 
     Offering choices:
     - Any turn that ends by asking the user to choose from a small,
@@ -146,6 +138,8 @@ class ChatAgent
     - "Shall we go with that one?" + `ui--suggest_choices` (["Yes", "No"])
   PROMPT
 
+  CHART_TOOLS = [ CashFlow::ChartDataTool, Weather::ChartDataTool, Ui::RenderChartTool ].freeze
+
   DEFAULT_TOOLS = [
     Scheduling::ListServiceTypesTool,
     Scheduling::AvailableSlotsTool,
@@ -156,7 +150,7 @@ class ChatAgent
     CustomerLookup::FindCustomerByPhoneTool,
     Inventory::AskAgentTool,
     Weather::AskAgentTool,
-    Ui::RenderChartTool,
+    *CHART_TOOLS,
     Ui::SuggestChoicesTool
   ].freeze
 
@@ -176,7 +170,9 @@ class ChatAgent
       on_tool_call&.call(tool_call)
       choices_presented ||= choices?(tool_call)
     end
-    chat.with_model(@model).with_instructions(instructions).with_tools(*@tools)
+    datasets = Ui::ChartDatasets.new
+    tools = @tools.map { |tool| CHART_TOOLS.include?(tool) ? tool.new(datasets: datasets) : tool }
+    chat.with_model(@model).with_instructions(instructions).with_tools(*tools)
     loop do
       chat.step(&on_chunk)
       break if chat.complete? || chat.waiting? || choices_presented

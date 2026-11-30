@@ -2,43 +2,29 @@ class Ui::RenderChartTool < ApplicationTool
   publish_browser_result
 
   TYPES = %w[bar line].freeze
-  METRICS = {
-    "revenue" => { field: :total_brl, title: "Daily revenue", unit: "BRL", peak: "Highest revenue day" },
-    "payment_count" => { field: :count, title: "Daily confirmed payments", unit: "payments", peak: "Most payments in a day" }
-  }.freeze
-  MAX_DAYS = 365
+  MAX_POINTS = 24
 
-  description "Charts daily revenue in BRL or the number of confirmed payments for a date range, with average, maximum and peak-day annotations."
+  description "Renders a chart from a data_ref returned by a chart data tool in the current user turn. Does not query a data source or accept point values."
 
   parameters do
     string :chart_type, enum: TYPES
-    string :start_date, description: "First day (YYYY-MM-DD), inclusive."
-    string :end_date, description: "Last day (YYYY-MM-DD), inclusive. Up to #{MAX_DAYS} calendar days total."
-    string :metric, enum: METRICS.keys, required: false, description: "Revenue in BRL (default), or payment_count for the number of confirmed payments, not items sold."
+    string :data_ref, description: "The data_ref returned by the chart data tool."
   end
 
-  def execute(chart_type:, start_date:, end_date:, metric: "revenue")
+  def initialize(datasets:)
+    @datasets = datasets
+  end
+
+  def execute(chart_type:, data_ref:)
     return { error: "Choose a bar or line chart." } unless TYPES.include?(chart_type)
     series = METRICS[metric]
     return { error: "Choose revenue or payment_count." } unless series
 
-    first_day = Date.iso8601(start_date.to_s)
-    last_day = Date.iso8601(end_date.to_s)
-    day_count = (last_day - first_day).to_i + 1
-    return { error: "Choose a range of 1 to #{MAX_DAYS} calendar days." } unless day_count.between?(1, MAX_DAYS)
+    series = @datasets[data_ref]
+    return { error: "Chart data not found. Prepare it again in this turn." } unless series
+    return { error: "A chart needs 1 to #{MAX_POINTS} points." } unless series.fetch(:points).size.between?(1, MAX_POINTS)
 
-    result = CashFlow::SalesDaysTool.new.execute(start_date: first_day.iso8601, end_date: last_day.iso8601, limit: day_count)
-    totals = result.fetch(:days).to_h { |row| row.values_at(:date, series.fetch(:field)) }
-    points = (first_day..last_day).map do |day|
-      date = day.iso8601
-      { label: date, value: totals.fetch(date, 0) }
-    end
-    {
-      chart_type: chart_type, title: series.fetch(:title), value_label: series.fetch(:unit), points: points,
-      **annotations(points, series.fetch(:peak))
-    }
-  rescue Date::Error
-    { error: "Invalid date. Use YYYY-MM-DD." }
+    series.merge(chart_type: chart_type)
   end
 
   private

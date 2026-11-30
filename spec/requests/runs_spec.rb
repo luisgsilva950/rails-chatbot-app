@@ -75,9 +75,10 @@ RSpec.describe "AG-UI runs", type: :request do
 
   it "streams a chart built from confirmed payments and reloads the saved series" do
     payment = create(:payment, paid_at: Time.zone.local(2026, 5, 5, 12), amount_cents: 12_550)
-    args = { chart_type: "line", start_date: "2026-05-04", end_date: "2026-05-05" }
+    args = { start_date: "2026-05-04", end_date: "2026-05-05" }
     provider = stub_gemini(
-      gemini_response(calls: [ [ "ui--render_chart", args ] ]),
+      gemini_response(calls: [ [ "cash_flow--chart_data", args ] ]),
+      render_chart_response("cash_flow--chart_data", "line"),
       gemini_response(text: "Revenue rose on Tuesday."),
       stream: true
     )
@@ -86,11 +87,13 @@ RSpec.describe "AG-UI runs", type: :request do
 
     expect(response).to have_http_status(:ok)
     events = ag_ui_events(response.body)
-    start = events.find { |event| event["type"] == "TOOL_CALL_START" }
-    result = events.find { |event| event["type"] == "TOOL_CALL_RESULT" }
-    expect(start.fetch("toolCallName")).to eq("ui--render_chart")
-    expect(result.fetch("toolCallId")).to eq(start.fetch("toolCallId"))
-    expect(JSON.parse(events.find { |event| event["type"] == "TOOL_CALL_ARGS" }.fetch("delta"))).to eq(args.stringify_keys)
+    source = events.find { |event| event["toolCallName"] == "cash_flow--chart_data" }
+    source_result = events.find { |event| event["type"] == "TOOL_CALL_RESULT" && event["toolCallId"] == source.fetch("toolCallId") }
+    expect(source_result.fetch("content")).to eq(Chat::AgUiHistory::TOOL_COMPLETION)
+    start = events.find { |event| event["toolCallName"] == "ui--render_chart" }
+    result = events.find { |event| event["type"] == "TOOL_CALL_RESULT" && event["toolCallId"] == start.fetch("toolCallId") }
+    render_args = events.find { |event| event["type"] == "TOOL_CALL_ARGS" && event["toolCallId"] == start.fetch("toolCallId") }
+    expect(JSON.parse(render_args.fetch("delta"))).to match("chart_type" => "line", "data_ref" => a_string_matching(/\A[0-9a-f-]{36}\z/))
     expect(JSON.parse(result.fetch("content"))).to eq(
       "chart_type" => "line", "title" => "Daily revenue", "value_label" => "BRL",
       "points" => [ { "label" => "2026-05-04", "value" => 0 }, { "label" => "2026-05-05", "value" => 125.5 } ],
@@ -104,7 +107,36 @@ RSpec.describe "AG-UI runs", type: :request do
     expect(Chat::AgUiHistory.new.call(chat)).to include(
       a_hash_including("role" => "tool", "toolCallId" => start.fetch("toolCallId"), "content" => result.fetch("content"))
     )
-    expect(provider).to have_been_requested.twice
+    expect(provider).to have_been_requested.times(3)
+  end
+
+  it "streams a weather chart through the same renderer without model-supplied points" do
+    stub_gemini(
+      gemini_response(calls: [ [ "weather--chart_data", { metric: "precipitation", start_date: "2026-04-24", end_date: "2026-04-27" } ] ]),
+      render_chart_response("weather--chart_data", "bar"),
+      gemini_response(text: "These are mock observations."),
+      stream: true
+    )
+
+    post_run(ag_ui_input(chat, content: "Chart rainfall from April 24 to 27."))
+
+    events = ag_ui_events(response.body)
+    start = events.find { |event| event["toolCallName"] == "ui--render_chart" }
+    result = events.find { |event| event["type"] == "TOOL_CALL_RESULT" && event["toolCallId"] == start.fetch("toolCallId") }
+    expect(JSON.parse(result.fetch("content"))).to eq(
+      "chart_type" => "bar", "title" => "Daily precipitation (mock data)", "value_label" => "mm",
+      "points" => [ { "label" => "2026-04-25", "value" => 28 }, { "label" => "2026-04-27", "value" => 0 } ]
+    )
+  end
+
+  def render_chart_response(source, chart_type)
+    lambda do |request|
+      parts = JSON.parse(request.body).fetch("contents").flat_map { |message| message.fetch("parts") }
+      response = parts.filter_map { |part| part["functionResponse"] }.find { |part| part["name"] == source }
+      summary = JSON.parse(response.dig("response", "content", 0, "text"))
+      expect(summary).not_to have_key("points")
+      gemini_response(calls: [ [ "ui--render_chart", { chart_type: chart_type, data_ref: summary.fetch("data_ref") } ] ])
+    end
   end
 
   it "streams the normalized picker in a standard tool result and restores it from history" do
