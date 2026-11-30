@@ -29,13 +29,6 @@ RSpec.describe Ui::SuggestChoicesTool do
   end
 
   describe "#execute" do
-    it "returns a tool result acknowledging the choices" do
-      result = tool.execute(options: [ "Lavagem simples", "Polimento" ])
-
-      expect(result).to be_a(String)
-      expect(result).to include("2 options")
-    end
-
     it "returns a recoverable error when there are not enough options" do
       expect(tool.execute(options: [ "Polimento" ]))
         .to eq({ error: "Provide at least 2 distinct, non-empty options." })

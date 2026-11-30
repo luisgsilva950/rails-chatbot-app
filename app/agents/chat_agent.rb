@@ -185,35 +185,19 @@ class ChatAgent
     @model = model
   end
 
-  # Execute each step so a valid choice picker can end the current turn.
-  # Execute and persist the choices result before pausing; invalid choices
-  # remain recoverable and ordinary domain tools continue to a model reply.
-  def call(chat, on_tool_call: nil, &on_chunk)
+  def call(chat, on_tool_call: nil, &)
     turn_id = chat.messages.where(role: "user").reorder(id: :desc).pick(:id)
     return unless turn_id
 
-    choices_presented = false
-    chat.before_tool_call do |tool_call|
-      on_tool_call&.call(tool_call)
-      choices_presented ||= choices?(tool_call)
-    end
+    chat.before_tool_call(&on_tool_call) if on_tool_call
     chat.with_file_store(tools: :read) if @tools.include?(Ui::RenderChartTool)
     tools = @tools.map do |tool|
       tool == Ui::RenderChartTool ? tool.new(chat: chat, turn_id: turn_id, source_tools: CHART_SOURCE_NAMES) : tool
     end
-    chat.with_model(@model).with_instructions(instructions).with_tools(*tools)
-    loop do
-      chat.step(&on_chunk)
-      break if chat.complete? || chat.waiting? || choices_presented
-    end
+    chat.with_model(@model).with_instructions(instructions).with_tools(*tools).complete(&)
   end
 
   private
-
-  def choices?(tool_call)
-    tool_call.name == Ui::SuggestChoicesTool.new.name &&
-      Ui::SuggestChoicesTool.normalize(tool_call.arguments.with_indifferent_access[:options]).present?
-  end
 
   def instructions
     format(SYSTEM_INSTRUCTIONS_TEMPLATE, today: Date.current.iso8601)

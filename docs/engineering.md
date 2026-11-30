@@ -141,18 +141,6 @@ High-level code depends on abstractions, not concrete implementations. Pass
 collaborators in the constructor with sensible defaults so tests can swap
 them.
 
-```ruby
-class Chat::Replier
-  def initialize(agent: ChatAgent.new)
-    @agent = agent
-  end
-
-  def call(chat, on_tool_call: nil, &on_chunk)
-    @agent.call(chat, on_tool_call: on_tool_call, &on_chunk)
-  end
-end
-```
-
 ---
 
 ## Confident Code (Avdi Grimm)
@@ -209,7 +197,7 @@ When logic outgrows the model or controller, extract a PORO under
 `app/services/llm/`).
 
 - Single public entry point: `#call`.
-- `VerbSubject` naming: `Chat::Replier`, `Chat::ReplyStream`.
+- `VerbSubject` naming: `Chat::ReplyStream`, `Chat::RunInput`.
 - Receive collaborators in the constructor (kw args + defaults).
 
 ### Streaming (AG-UI over HTTP + SSE)
@@ -278,9 +266,9 @@ SDK compatibility boundaries, and validation contract.
 
 ## LLM Conventions (`ruby_llm`)
 
-- **The main chat goes through `Chat::Replier`**, which delegates to `ChatAgent`
-  on the existing persisted `Chat`. `ChatAgent` owns model configuration,
-  instructions, tools, and the `step` loop, pausing after valid choices.
+- **`Chat::ReplyStream` invokes `ChatAgent`** on the existing persisted `Chat`.
+  The agent owns model configuration, instructions, and tools; RubyLLM runs
+  the completion loop. A valid picker ends the turn after its tool round.
   Evaluations invoke that same path through `Evaluations::ChatAdapter`,
   capturing actual `Chat::ReplyStream` SSE output for response-component checks.
   `acts_as_chat` remains the persistence boundary, not a separate client layer.
@@ -289,8 +277,8 @@ SDK compatibility boundaries, and validation contract.
   controller action body.
 - `acts_as_chat` persists every assistant message (`role: "assistant"`,
   content, token usage if available) once on completion.
-- **Streaming:** `Chat::ReplyStream` yields chunks from `Chat::Replier`
-  and writes each one as an SSE event. The full message is saved once on
+- **Streaming:** `Chat::ReplyStream` receives chunks from `ChatAgent`
+  and streams the text as AG-UI events. The full message is saved once on
   completion — never persist partial content mid-stream.
 - Errors are caught, logged (without prompt body), and surfaced to the
   UI as a friendly English string.
@@ -474,8 +462,7 @@ the requested workflow needs them.
 
 ## Naming
 
-- Classes: nouns or `VerbSubject` for POROs (`Chat::Replier`,
-  `Chat::ReplyStream`).
+- Classes: nouns or `VerbSubject` for POROs (`Chat::ReplyStream`, `Chat::RunInput`).
 - Methods: descriptive verbs.
 - Variables: descriptive. No abbreviations.
 - Scopes: composable (`recent`, `with_pending_reply`).
@@ -518,8 +505,8 @@ for the repository-wide working agreement.
 - [ ] Controllers thin (≤ 5 lines per action, one ivar to the view)?
 - [ ] Business logic in POROs, not controllers?
 - [ ] Validations on the model — not in POROs / controllers?
-- [ ] Runtime LLM calls go through `Chat::Replier` / `ChatAgent` (main chat,
-      streamed by `Chat::ReplyStream`) or a domain agent; evaluations use agents directly?
+- [ ] Runtime LLM calls go through `ChatAgent` (streamed by `Chat::ReplyStream`)
+      or a focused domain agent?
 - [ ] Strings in `en.yml`, accessed via `t(...)`?
 - [ ] Request / PORO specs cover happy path + failure?
 - [ ] **100% line + branch coverage on new/changed code** (`simplecov`)?

@@ -40,8 +40,8 @@ There are no background jobs or Redis.
 
 ## Contracts to preserve
 
-- Main chat calls go through `Chat::Replier` and `Chat::ReplyStream`; `ChatAgent`
-  owns the main prompt, tools, and reply loop on the persisted conversation.
+- `Chat::ReplyStream` invokes `ChatAgent`, which configures the main prompt
+  and tools on the persisted conversation.
   Domain agents own their focused provider calls. Never put LLM logic in controllers.
 - AG-UI events and the assistant-ui runtime form a shared contract. Changes must
   cover both sides, stream completion, and closure on errors. See
