@@ -86,9 +86,9 @@ new LLM tool call and is not replayed into model history. The real
 
 The assistant can call `ui--render_chart` with a title, a measure, and ordered
 data points. The tool validates the series for a bar or line chart. Its
-ordinary AG-UI `TOOL_CALL_RESULT` is rendered by a named assistant-ui tool
-component. Saved results restore the same chart on reload; no separate
-activity or chart service is needed. Each chart also exposes its exact values.
+ordinary AG-UI `TOOL_CALL_RESULT` feeds the built-in assistant-ui generative
+`Chart` component. Saved results restore the same chart on reload. Each chart
+also exposes its exact values.
 
 ## Request and stream contract
 

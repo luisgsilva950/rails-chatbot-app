@@ -151,14 +151,15 @@ describe("Rails assistant-ui chat with the real AG-UI runtime", () => {
         { type: "TOOL_CALL_ARGS", toolCallId: "chart", delta: JSON.stringify(data) },
         { type: "TOOL_CALL_END", toolCallId: "chart" });
     });
-    expect(screen.queryByRole("img", { name: "Revenue by day (BRL)" })).toBeNull();
+    expect(screen.queryByRole("figure", { name: "Revenue by day (BRL)" })).toBeNull();
 
     await act(async () => {
       events.send({ type: "TOOL_CALL_RESULT", toolCallId: "chart", messageId: "chart-result", role: "tool", content: JSON.stringify(data) },
         ...textEvents("Here is the comparison."), finished(runId));
       events.close();
     });
-    expect(await screen.findByRole("img", { name: "Revenue by day (BRL)" })).toBeTruthy();
+    const chart = await screen.findByRole("figure", { name: "Revenue by day (BRL)" });
+    expect(within(chart).getByRole("img", { name: "bar chart with 2 data points" })).toBeTruthy();
     expect(await screen.findByText("Here is the comparison.")).toBeTruthy();
     await userEvent.click(screen.getByText(labels.chartData));
     const table = screen.getByRole("table", { name: "BRL" });
@@ -178,7 +179,8 @@ describe("Rails assistant-ui chat with the real AG-UI runtime", () => {
       { id: "result-1", role: "tool", toolCallId: "valid", content: JSON.stringify(data) },
       { id: "result-2", role: "tool", toolCallId: "invalid", content: '{"error":"private validation detail"}' },
     ])} />);
-    expect(await screen.findByRole("img", { name: "Daily bookings (Bookings)" })).toBeTruthy();
+    const chart = await screen.findByRole("figure", { name: "Daily bookings (Bookings)" });
+    expect(within(chart).getByRole("img", { name: "line chart with 2 data points" })).toBeTruthy();
     expect(screen.getByText(labels.toolError)).toBeTruthy();
     expect(screen.queryByText("private validation detail")).toBeNull();
   });
