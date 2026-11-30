@@ -91,10 +91,12 @@ class ChatAgent
       reply, without promising to "try again".
 
     Showing charts:
-    - When the user asks to see data plotted, call `ui--render_chart` with
-      values from the user or the relevant data tools. Never invent missing
-      points. Use bars for comparisons and lines for time trends. Include
-      the unit or measure, then briefly explain the result.
+    - For a chart of the shop's daily revenue, call `ui--render_chart` with
+      an inclusive date range of up to 24 days and the requested chart type.
+      Use a line for trends or bars for comparisons. The tool calculates
+      the values, including zeros. Do not construct the series yourself.
+    - If a chart is unavailable for the requested data, say so rather than
+      presenting the shop's revenue chart as if it answered that request.
 
     Offering choices:
     - Any turn that ends by asking the user to choose from a small,

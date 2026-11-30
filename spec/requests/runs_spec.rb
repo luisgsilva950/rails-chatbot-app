@@ -44,11 +44,11 @@ RSpec.describe "AG-UI runs", type: :request do
     expect(response.body).not_to include("event:", '"chunk":', '"done":')
   end
 
-  it "streams an executed chart result and restores it from persisted AG-UI history" do
-    chart = { chart_type: "line", title: "Revenue by day", value_label: "BRL",
-              points: [ { label: "Mon", value: 0 }, { label: "Tue", value: 125.5 } ] }
+  it "streams a chart built from confirmed payments and reloads the saved series" do
+    payment = create(:payment, paid_at: Time.zone.local(2026, 5, 5, 12), amount_cents: 12_550)
+    args = { chart_type: "line", start_date: "2026-05-04", end_date: "2026-05-05" }
     provider = stub_gemini(
-      gemini_response(calls: [ [ "ui--render_chart", chart ] ]),
+      gemini_response(calls: [ [ "ui--render_chart", args ] ]),
       gemini_response(text: "Revenue rose on Tuesday."),
       stream: true
     )
@@ -61,8 +61,14 @@ RSpec.describe "AG-UI runs", type: :request do
     result = events.find { |event| event["type"] == "TOOL_CALL_RESULT" }
     expect(start.fetch("toolCallName")).to eq("ui--render_chart")
     expect(result.fetch("toolCallId")).to eq(start.fetch("toolCallId"))
-    expect(JSON.parse(result.fetch("content"))).to eq(chart.deep_stringify_keys)
+    expect(JSON.parse(events.find { |event| event["type"] == "TOOL_CALL_ARGS" }.fetch("delta"))).to eq(args.stringify_keys)
+    expect(JSON.parse(result.fetch("content"))).to eq(
+      "chart_type" => "line", "title" => "Daily revenue", "value_label" => "BRL",
+      "points" => [ { "label" => "2026-05-04", "value" => 0 }, { "label" => "2026-05-05", "value" => 125.5 } ]
+    )
     expect(events.any? { |event| event["delta"] == "Revenue rose on Tuesday." }).to be(true)
+
+    payment.update!(amount_cents: 99_999)
     expect(Chat::AgUiHistory.new.call(chat)).to include(
       a_hash_including("role" => "tool", "toolCallId" => start.fetch("toolCallId"), "content" => result.fetch("content"))
     )
