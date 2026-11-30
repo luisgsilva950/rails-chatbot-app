@@ -62,7 +62,7 @@ RSpec.describe "AG-UI runs", type: :request do
     expect(snapshot.fetch("messages")).to include(
       a_hash_including("id" => result.fetch("messageId"), "toolCallId" => result.fetch("toolCallId"), "content" => result.fetch("content"))
     )
-    expect(JSON.parse(chat.messages.find_by!(role: "tool").content).first.fetch("name")).to eq(catalog_name)
+    expect(JSON.parse(chat.messages.find_by!(role: "tool").content).fetch("rows").first.fetch("name")).to eq(catalog_name)
     expect(model_followup).to have_been_requested.once
 
     get chat_path(chat)
@@ -75,10 +75,12 @@ RSpec.describe "AG-UI runs", type: :request do
 
   it "streams a chart built from confirmed payments and reloads the saved series" do
     payment = create(:payment, paid_at: Time.zone.local(2026, 5, 5, 12), amount_cents: 12_550)
-    args = { start_date: "2026-05-04", end_date: "2026-05-05" }
+    args = { start_date: "2026-05-04", end_date: "2026-05-05", limit: 365 }
+    chart_args = { chart_type: "line", title: "Daily revenue", value_label: "BRL", rows_key: "days", label_key: "date",
+      value_key: "total_brl", annotate: true, fill_dates: { start_key: "start_date", end_key: "end_date" } }
     provider = stub_gemini(
-      gemini_response(calls: [ [ "cash_flow--chart_data", args ] ]),
-      render_chart_response("cash_flow--chart_data", "line"),
+      gemini_response(calls: [ [ "cash_flow--sales_days", args ] ]),
+      render_chart_response("cash_flow--sales_days", chart_args),
       gemini_response(text: "Revenue rose on Tuesday."),
       stream: true
     )
@@ -87,19 +89,21 @@ RSpec.describe "AG-UI runs", type: :request do
 
     expect(response).to have_http_status(:ok)
     events = ag_ui_events(response.body)
-    source = events.find { |event| event["toolCallName"] == "cash_flow--chart_data" }
+    source = events.find { |event| event["toolCallName"] == "cash_flow--sales_days" }
     source_result = events.find { |event| event["type"] == "TOOL_CALL_RESULT" && event["toolCallId"] == source.fetch("toolCallId") }
     expect(source_result.fetch("content")).to eq(Chat::AgUiHistory::TOOL_COMPLETION)
     start = events.find { |event| event["toolCallName"] == "ui--render_chart" }
     result = events.find { |event| event["type"] == "TOOL_CALL_RESULT" && event["toolCallId"] == start.fetch("toolCallId") }
     render_args = events.find { |event| event["type"] == "TOOL_CALL_ARGS" && event["toolCallId"] == start.fetch("toolCallId") }
-    expect(JSON.parse(render_args.fetch("delta"))).to match("chart_type" => "line", "data_ref" => a_string_matching(/\A[0-9a-f-]{36}\z/))
+    expect(JSON.parse(render_args.fetch("delta"))).to match(
+      chart_args.deep_stringify_keys.merge("data_ref" => a_string_matching(/\A[0-9a-f-]{36}\z/))
+    )
     expect(JSON.parse(result.fetch("content"))).to eq(
       "chart_type" => "line", "title" => "Daily revenue", "value_label" => "BRL",
       "points" => [ { "label" => "2026-05-04", "value" => 0 }, { "label" => "2026-05-05", "value" => 125.5 } ],
       "total" => 125.5,
-      "thresholds" => [ { "label" => "Daily average", "value" => 62.75 }, { "label" => "Daily maximum", "value" => 125.5 } ],
-      "markers" => [ { "label" => "Highest revenue day", "point_index" => 1 } ]
+      "thresholds" => [ { "label" => "Average", "value" => 62.75 }, { "label" => "Maximum", "value" => 125.5 } ],
+      "markers" => [ { "label" => "Peak", "point_index" => 1 } ]
     )
     expect(events.any? { |event| event["delta"] == "Revenue rose on Tuesday." }).to be(true)
 
@@ -112,8 +116,9 @@ RSpec.describe "AG-UI runs", type: :request do
 
   it "streams a weather chart through the same renderer without model-supplied points" do
     stub_gemini(
-      gemini_response(calls: [ [ "weather--chart_data", { metric: "precipitation", start_date: "2026-04-24", end_date: "2026-04-27" } ] ]),
-      render_chart_response("weather--chart_data", "bar"),
+      gemini_response(calls: [ [ "weather--forecast", { start_date: "2026-04-24", end_date: "2026-04-27" } ] ]),
+      render_chart_response("weather--forecast", { chart_type: "bar", title: "Daily precipitation (mock data)",
+        value_label: "mm", rows_key: "days", label_key: "date", value_key: "precipitation_mm" }),
       gemini_response(text: "These are mock observations."),
       stream: true
     )
@@ -129,13 +134,35 @@ RSpec.describe "AG-UI runs", type: :request do
     )
   end
 
-  def render_chart_response(source, chart_type)
+  it "charts the existing service catalog by category without leaking unselected fields" do
+    create(:service_type, name: "Wash one", category: "wash")
+    create(:service_type, name: "Wash two", category: "wash")
+    create(:service_type, name: "Protection one", category: "protection")
+    stub_gemini(
+      gemini_response(calls: [ [ "scheduling--list_service_types", {} ] ]),
+      render_chart_response("scheduling--list_service_types", { chart_type: "bar", title: "Services by category",
+        value_label: "services", label_key: "category", aggregation: "count", order: "value_desc" }),
+      gemini_response(text: "Wash has the most services."),
+      stream: true
+    )
+
+    post_run(ag_ui_input(chat, content: "Chart service counts by category."))
+
+    events = ag_ui_events(response.body)
+    start = events.find { |event| event["toolCallName"] == "ui--render_chart" }
+    result = events.find { |event| event["type"] == "TOOL_CALL_RESULT" && event["toolCallId"] == start.fetch("toolCallId") }
+    expect(JSON.parse(result.fetch("content")).fetch("points")).to eq(
+      [ { "label" => "wash", "value" => 2 }, { "label" => "protection", "value" => 1 } ]
+    )
+    expect(response.body).not_to include("Wash one", "Wash two", "Protection one")
+  end
+
+  def render_chart_response(source, chart_args)
     lambda do |request|
       parts = JSON.parse(request.body).fetch("contents").flat_map { |message| message.fetch("parts") }
       response = parts.filter_map { |part| part["functionResponse"] }.find { |part| part["name"] == source }
-      summary = JSON.parse(response.dig("response", "content", 0, "text"))
-      expect(summary).not_to have_key("points")
-      gemini_response(calls: [ [ "ui--render_chart", { chart_type: chart_type, data_ref: summary.fetch("data_ref") } ] ])
+      result = JSON.parse(response.dig("response", "content", 0, "text"))
+      gemini_response(calls: [ [ "ui--render_chart", chart_args.merge(data_ref: result.fetch("data_ref")) ] ])
     end
   end
 

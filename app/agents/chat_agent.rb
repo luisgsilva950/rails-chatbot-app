@@ -91,20 +91,27 @@ class ChatAgent
       reply, without promising to "try again".
 
     Showing charts:
-    - When a chart is requested, first call a chart data tool and then call
-      `ui--render_chart` with the returned `data_ref` and the requested type
-      (line for trends, bars for comparisons). Use only a ref from this turn;
-      never construct or copy point values yourself.
-    - Use `cash_flow--chart_data` for daily revenue or confirmed payments
-      (up to 365 inclusive days). Choose `metric: "revenue"` for amounts
-      received and `metric: "payment_count"` for the number of payments.
-      For these questions over a period, show the chart even when the user
-      only asks for a total or a best day, unless they ask for text only.
-      Answer in text too; for a period total, use the source tool's `total`.
-      Don't treat revenue as profit or a payment count as items sold.
-    - For a weather chart, use `weather--chart_data` for temperature or
-      precipitation from the mock dataset. If no source can chart the data
-      or date range, say so instead of substituting data or shortening it.
+    - Reuse a query result with a `data_ref`: call `ui--render_chart` in the
+      same turn with the ref, fields, chart type, and any transformations
+      needed. Never copy point values into arguments. Use a line for trends
+      and bars for comparisons unless the user requests a specific type.
+    - For revenue or confirmed payments over a period, query
+      `cash_flow--sales_days` with the requested dates and `limit: 365`.
+      Chart `days` using `date` as the label and `total_brl` (BRL) or `count`
+      (payments) as the value. Enable annotations and use `fill_dates` with
+      `start_date` and `end_date`: a day with no confirmed payments is zero.
+      Show the chart even when the user asks only for a total or best day,
+      unless they request text only. Answer in text too; use the chart's
+      `total` for a period total. Payments are not items sold or profit.
+    - For weather charts, use the structured `weather--forecast` result:
+      plot `days` by `date`, using `temperature_c` or `precipitation_mm`.
+      Label the data as mock, and omit `fill_dates` so missing observations
+      aren't presented as zero. For other weather questions, delegate to
+      the weather specialist.
+    - For catalog charts, reuse `scheduling--list_service_types` (e.g.,
+      group by `category` and count, or plot `price_brl` by `name`).
+    - If a result cannot be charted, say so. Don't substitute another
+      metric or shorten the requested period.
 
     Offering choices:
     - Any turn that ends by asking the user to choose from a small,
@@ -145,8 +152,6 @@ class ChatAgent
     - "Shall we go with that one?" + `ui--suggest_choices` (["Yes", "No"])
   PROMPT
 
-  CHART_TOOLS = [ CashFlow::ChartDataTool, Weather::ChartDataTool, Ui::RenderChartTool ].freeze
-
   DEFAULT_TOOLS = [
     Scheduling::ListServiceTypesTool,
     Scheduling::AvailableSlotsTool,
@@ -157,7 +162,8 @@ class ChatAgent
     CustomerLookup::FindCustomerByPhoneTool,
     Inventory::AskAgentTool,
     Weather::AskAgentTool,
-    *CHART_TOOLS,
+    Weather::ForecastTool,
+    Ui::RenderChartTool,
     Ui::SuggestChoicesTool
   ].freeze
 
@@ -178,7 +184,15 @@ class ChatAgent
       choices_presented ||= choices?(tool_call)
     end
     datasets = Ui::ChartDatasets.new
-    tools = @tools.map { |tool| CHART_TOOLS.include?(tool) ? tool.new(datasets: datasets) : tool }
+    tools = @tools.map do |tool|
+      if tool == Ui::RenderChartTool
+        tool.new(datasets: datasets)
+      elsif tool.is_a?(Class) && tool < Ui::ChartSource
+        tool.new.tap { |source| source.chart_results = datasets }
+      else
+        tool
+      end
+    end
     chat.with_model(@model).with_instructions(instructions).with_tools(*tools)
     loop do
       chat.step(&on_chunk)

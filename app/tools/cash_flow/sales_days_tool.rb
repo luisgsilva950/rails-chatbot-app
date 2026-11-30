@@ -1,4 +1,6 @@
 class CashFlow::SalesDaysTool < ApplicationTool
+  include Ui::ChartSource
+
   description "Lists days with confirmed payments and the total received per day. Use when the user asks which days had sales, revenue, receipts, or cash movement."
 
   parameters do
@@ -16,12 +18,15 @@ class CashFlow::SalesDaysTool < ApplicationTool
     rows = Payment.paid.where(paid_at: range)
                   .group("DATE(paid_at)")
                   .order(Arel.sql("DATE(paid_at) DESC"))
-                  .limit(capped)
+                  .limit(capped + 1)
                   .pluck(Arel.sql("DATE(paid_at)"), Arel.sql("SUM(amount_cents)"), Arel.sql("COUNT(*)"))
+    truncated = rows.size > capped
+    rows.pop if truncated
 
     {
       start_date: range.begin.to_date.iso8601,
       end_date:   range.end.to_date.iso8601,
+      truncated: truncated,
       days:       rows.map { |date, cents, count| { date: date.iso8601, total_brl: cents / 100.0, count: count } }
     }
   rescue Date::Error

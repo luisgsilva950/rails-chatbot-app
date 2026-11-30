@@ -4,9 +4,9 @@ module Ui
       @data = {}
     end
 
-    def add(**series)
+    def add(result)
       ref = SecureRandom.uuid
-      @data[ref] = series
+      @data[ref] = result
       ref
     end
 

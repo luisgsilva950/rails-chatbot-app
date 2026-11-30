@@ -1,4 +1,6 @@
 class Scheduling::ListServiceTypesTool < ApplicationTool
+  include Ui::ChartSource
+
   description "Lists the services the shop actually offers, with duration and price. This is the authoritative catalog — call it before naming, listing, pricing, or confirming any service, and never invent or guess a service name."
 
   parameters do

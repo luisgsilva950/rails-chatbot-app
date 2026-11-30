@@ -57,16 +57,16 @@ is user input, not permission to execute an arbitrary tool or mutation.
 
 ## Inline charts
 
-The model chooses a source tool, then passes its `data_ref` and a bar or line
-type to `ui--render_chart`. A reference is valid only in the current turn.
-The renderer does not query data sources or calculate domain statistics.
+Eligible query tools expose a turn-local `data_ref` alongside their normal
+structured result. `ui--render_chart` reads the original result on the server:
+the model chooses fields, optional grouping and aggregation, order, and
+annotations without copying any rows. There are no separate chart-data tools.
 
-`cash_flow--chart_data` prepares daily revenue or confirmed payment counts for
-up to 365 inclusive days. It includes zero days when calculating the total,
-daily average, and maximum. It marks the first peak day, including the
-number of days tied for the peak, and omits the marker if there are no
-payments. `weather--chart_data` keeps only observed days from the mock
-weather dataset and adds no annotations.
+For financial charts, the same daily sales query supplies confirmed receipts
+and payment counts. The chart explicitly fills days with no payments with
+zero and shows the average, maximum, and peak. It never fills a truncated
+query. The mock weather query uses the same renderer and leaves missing
+observations missing.
 
 The standard AG-UI `TOOL_CALL_RESULT` carries the final chart to assistant-ui,
 which renders it with Recharts. Hover, tap, or use the arrow keys to see
