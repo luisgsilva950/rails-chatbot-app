@@ -16,6 +16,7 @@ const labels: ChatConfig["labels"] = {
   empty: "Ask a question to get started.",
   toolRunning: "Working…",
   toolError: "Could not complete this step.",
+  chartData: "Chart data",
   user: "You",
   assistant: "Assistant",
 };
@@ -132,6 +133,54 @@ describe("Rails assistant-ui chat with the real AG-UI runtime", () => {
     });
     expect(await screen.findByText("First chunk and the rest.")).toBeTruthy();
     await waitFor(() => expect((screen.getByLabelText(labels.placeholder) as HTMLTextAreaElement).disabled).toBe(false));
+  });
+
+  it("renders an executed bar chart from AG-UI, with the exact values available as a table", async () => {
+    const events = stream();
+    const fetch = vi.fn().mockResolvedValue(events.response);
+    vi.stubGlobal("fetch", fetch);
+    render(<Chat csrfToken="csrf" config={config()} />);
+    await submit("Plot the results");
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    const { runId } = JSON.parse(fetch.mock.calls[0]![1].body);
+    const data = { chart_type: "bar", title: "Revenue by day", value_label: "BRL",
+      points: [{ label: "Mon", value: -12.5 }, { label: "Tue", value: 0 }] };
+    await act(async () => {
+      events.send(started(runId),
+        { type: "TOOL_CALL_START", toolCallId: "chart", toolCallName: "ui--render_chart", parentMessageId: "chart-message" },
+        { type: "TOOL_CALL_ARGS", toolCallId: "chart", delta: JSON.stringify(data) },
+        { type: "TOOL_CALL_END", toolCallId: "chart" });
+    });
+    expect(screen.queryByRole("img", { name: "Revenue by day (BRL)" })).toBeNull();
+
+    await act(async () => {
+      events.send({ type: "TOOL_CALL_RESULT", toolCallId: "chart", messageId: "chart-result", role: "tool", content: JSON.stringify(data) },
+        ...textEvents("Here is the comparison."), finished(runId));
+      events.close();
+    });
+    expect(await screen.findByRole("img", { name: "Revenue by day (BRL)" })).toBeTruthy();
+    expect(await screen.findByText("Here is the comparison.")).toBeTruthy();
+    await userEvent.click(screen.getByText(labels.chartData));
+    const table = screen.getByRole("table", { name: "BRL" });
+    expect(within(table).getByRole("row", { name: "Mon -12.5" })).toBeTruthy();
+    expect(within(table).getByRole("row", { name: "Tue 0" })).toBeTruthy();
+  });
+
+  it("restores charts from history and hides raw diagnostics for rejected chart results", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    const data = { chart_type: "line", title: "Daily bookings", value_label: "Bookings",
+      points: [{ label: "Mon", value: 2 }, { label: "Tue", value: 5 }] };
+    render(<Chat csrfToken="csrf" config={config([
+      { id: "user-1", role: "user", content: "Show bookings over time" },
+      { id: "assistant-1", role: "assistant", toolCalls: ["valid", "invalid"].map((id) => ({
+        id, type: "function", function: { name: "ui--render_chart", arguments: "{}" },
+      })) },
+      { id: "result-1", role: "tool", toolCallId: "valid", content: JSON.stringify(data) },
+      { id: "result-2", role: "tool", toolCallId: "invalid", content: '{"error":"private validation detail"}' },
+    ])} />);
+    expect(await screen.findByRole("img", { name: "Daily bookings (Bookings)" })).toBeTruthy();
+    expect(screen.getByText(labels.toolError)).toBeTruthy();
+    expect(screen.queryByText("private validation detail")).toBeNull();
   });
 
   it("renders A2UI v0.9.1 Row/Button/Text and returns its native action with canonical history", async () => {
