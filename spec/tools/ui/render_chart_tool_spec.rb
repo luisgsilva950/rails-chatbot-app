@@ -89,7 +89,7 @@ RSpec.describe Ui::RenderChartTool do
   it "rejects invalid source counts and labels that cannot be matched for a scatter plot" do
     turn
     scatter = options.merge(chart_type: "scatter", x_value_label: "Hours")
-    expect(tool.execute(**scatter)).to eq(error: "Use one source for a bar or line chart, or two for a scatter chart.")
+    expect(tool.execute(**scatter)).to eq(error: "Use one source for bars, up to six for lines, or two for scatter.")
     sources = [ selection.merge(source_index: 1), selection.merge(source_index: 2) ]
     expect(tool.execute(**scatter.merge(sources: sources, x_value_label: nil))).to eq(error: "Choose an X-axis label for the scatter chart.")
     persist_result([ { group: "Wash", price: 10 } ].to_json)
@@ -104,6 +104,34 @@ RSpec.describe Ui::RenderChartTool do
     persist_result(rows.to_json)
     expect(tool.execute(**options.merge(chart_type: "scatter", sources: [ selection, selection ], x_value_label: "Hours")))
       .to eq(error: "A chart needs 1 to #{Ui::ChartSeries::MAX_POINTS} points.")
+  end
+
+  it "aligns more than two lines by label without losing zeros, inventing values, or depending on row order" do
+    turn
+    persist_result([ { group: "2026-05-03", price: 120 }, { group: "2026-05-01", price: 0 } ].to_json)
+    persist_result([ { group: "2026-05-02", price: 90 }, { group: "2026-05-01", price: 75 } ].to_json)
+    persist_result([ { group: "2026-05-03", price: 60 } ].to_json)
+    sources = %w[First Second Third].each_with_index.map { |label, i| selection.merge(series_label: label, source_index: i + 1) }
+    expect(tool.execute(**options.merge(chart_type: "line", sources: sources, order: "label_desc"))).to include(
+      chart_type: "multi_line", series: %w[First Second Third], points: [
+        { label: "2026-05-03", values: [ 120, nil, 60 ] },
+        { label: "2026-05-02", values: [ nil, 90, nil ] },
+        { label: "2026-05-01", values: [ 0, 75, nil ] }
+      ]
+    )
+  end
+
+  it "rejects ambiguous or empty multi-line comparisons" do
+    turn
+    persist_result([].to_json)
+    named = selection.merge(series_label: "First")
+    args = options.merge(chart_type: "line", sources: [ named, selection.merge(series_label: "Second") ])
+    expect(tool.execute(**args.merge(sources: [ named, selection ]))).to eq(error: "Give each line a distinct series label.")
+    expect(tool.execute(**args.merge(sources: [ named, named ]))).to eq(error: "Give each line a distinct series label.")
+    expect(tool.execute(**args.merge(order: "value_asc"))).to eq(error: "Sort a multi-series chart by label.")
+    expect(tool.execute(**args.merge(annotate: true))).to eq(error: "One chart statistic would combine separate series. Omit annotations for multiple lines.")
+    expect(tool.execute(**args)).to eq(error: "A chart needs 1 to #{Ui::ChartSeries::MAX_POINTS} points.")
+    expect(tool.execute(**args.merge(sources: Array.new(Ui::MultiLineChart::MAX_SERIES + 1, named)))).to eq(error: "Use one source for bars, up to six for lines, or two for scatter.")
   end
 
   it "rejects invalid records and plans instead of making up or dropping points" do

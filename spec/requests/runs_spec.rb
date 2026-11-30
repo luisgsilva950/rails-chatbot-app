@@ -175,6 +175,36 @@ RSpec.describe "AG-UI runs", type: :request do
     )
   end
 
+  it "streams two named lines from a query without copying source rows into the browser" do
+    create(:service_type, name: "Exterior wash", category: "wash", price_cents: 2_000)
+    create(:service_type, name: "Interior wash", category: "wash", price_cents: 4_000)
+    create(:service_type, name: "Sealant", category: "protection", price_cents: 9_500)
+    catalog = { source_tool: "scheduling--list_service_types", label_key: "category", value_key: "price_brl" }
+    stub_gemini(
+      gemini_response(calls: [ [ catalog.fetch(:source_tool), {} ] ]),
+      render_chart_response(chart_type: "line", title: "Catalog prices", value_label: "BRL", sources: [
+        catalog.merge(series_label: "Average price", aggregation: "mean"),
+        catalog.merge(series_label: "Sum of prices", aggregation: "sum")
+      ]),
+      gemini_response(text: "Both lines compare BRL on the same axis."),
+      stream: true
+    )
+
+    post_run(ag_ui_input(chat, content: "Plot average and total listed prices by category."))
+
+    results = ag_ui_events(response.body).select { |event| event["type"] == "TOOL_CALL_RESULT" }
+    expect(results.first.fetch("content")).to eq(Chat::AgUiHistory::TOOL_COMPLETION)
+    expect(JSON.parse(results.last.fetch("content"))).to eq(
+      "chart_type" => "multi_line", "title" => "Catalog prices", "value_label" => "BRL",
+      "series" => [ "Average price", "Sum of prices" ],
+      "points" => [ { "label" => "protection", "values" => [ 95, 95 ] }, { "label" => "wash", "values" => [ 30, 60 ] } ]
+    )
+    expect(response.body).not_to include("Exterior wash", "Interior wash", "Sealant")
+    expect(Chat::AgUiHistory.new.call(chat)).to include(
+      a_hash_including("toolCallId" => results.last.fetch("toolCallId"), "content" => results.last.fetch("content"))
+    )
+  end
+
   it "charts the full spilled catalog by category without leaking unselected fields" do
     create(:service_type, name: "A long private name #{'x' * 12_000}", category: "wash")
     create(:service_type, name: "Wash two", category: "wash")

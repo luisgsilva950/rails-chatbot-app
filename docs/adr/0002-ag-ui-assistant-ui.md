@@ -77,10 +77,17 @@ payment counts for the same date. A confirmed zero-sales day is plotted at
 zero; a day without a mock weather observation is omitted. The plot shows
 an association, not causation.
 
+Line charts can overlay up to six named series with the same Y unit. Rails
+aligns them on every label that appears in any source. A missing observation
+leaves a gap and appears as a dash in the tooltip; an actual zero is plotted.
+The tooltip shows each series for the selected label. A chart does not define
+business metrics: comparing guaranteed with promised sales requires queries
+that supply those metrics.
+
 The standard AG-UI `TOOL_CALL_RESULT` carries the final chart to assistant-ui,
 which renders it with Recharts. Hover, tap, or use the arrow keys to see
-exact values. Any source can add optional horizontal `thresholds` (e.g.,
-a budget limit) or point `markers` (e.g., a campaign launch). Reloading shows
+exact values. Single-series and scatter charts can include horizontal
+`thresholds` or point `markers`. Reloading shows
 the saved chart without re-querying the source.
 
 ## Request and stream contract

@@ -6,6 +6,7 @@ import {
 } from "recharts";
 import { z } from "zod";
 import { useLabels } from "./chat_labels";
+import { MultiLineChart, multiLineResult } from "./chat_multi_line_chart";
 
 const chartBase = z.object({
   title: z.string().min(1),
@@ -21,8 +22,11 @@ const chartResult = z.discriminatedUnion("chart_type", [
     x_value_label: z.string().min(1),
     points: z.array(chartPoint.extend({ x: z.number() })).min(1).max(365),
   }),
-]).refine(({ points, markers }) => markers.every(({ point_index }) => point_index < points.length));
+  multiLineResult,
+]).refine((data) => data.chart_type === "multi_line" ||
+  data.markers.every(({ point_index }) => point_index < data.points.length));
 type ChartData = z.infer<typeof chartResult>;
+type SinglePlotData = Exclude<ChartData, { chart_type: "multi_line" }>;
 
 export function ChartToolResult({ result, isError }: ToolCallMessagePartProps) {
   const labels = useLabels();
@@ -31,10 +35,11 @@ export function ChartToolResult({ result, isError }: ToolCallMessagePartProps) {
   const chart = chartResult.safeParse(result);
   if (isError || !chart.success) return <p className="tool-status">{labels.toolError}</p>;
 
+  if (chart.data.chart_type === "multi_line") return <MultiLineChart data={chart.data} />;
   return chart.data.chart_type === "scatter" ? <ComparisonChart data={chart.data} /> : <Chart data={chart.data} />;
 }
 
-function Chart({ data }: { data: Exclude<ChartData, { chart_type: "scatter" }> }) {
+function Chart({ data }: { data: Exclude<SinglePlotData, { chart_type: "scatter" }> }) {
   const caption = useId();
   const labels = useLabels();
   const { chart_type: type, title, value_label: unit, points, thresholds, markers } = data;
@@ -154,7 +159,7 @@ function ComparisonChart({ data }: { data: Extract<ChartData, { chart_type: "sca
   );
 }
 
-function ChartAnnotations({ data, thresholdValues }: { data: ChartData; thresholdValues: number[] }) {
+function ChartAnnotations({ data, thresholdValues }: { data: SinglePlotData; thresholdValues: number[] }) {
   const { thresholds, markers, points } = data;
   if (thresholds.length === 0 && markers.length === 0) return null;
   return (

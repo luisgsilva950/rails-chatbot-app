@@ -93,8 +93,14 @@ class ChatAgent
     - Run the query tools first, then call `ui--render_chart` with `sources`.
       Each source names a `source_tool` and its fields. It uses the last
       result in this turn unless you pass a 1-based `source_index`.
-      Don't pass file paths or copy values into the chart call. Use a
-      single source for lines (trends) or bars (comparisons).
+      Don't pass file paths or copy values into the chart call. Use bars
+      for a single source or lines for trends. For multiple lines (up to
+      six), use `chart_type: "line"` and give each source a distinct
+      `series_label`. Match the same labels and Y units across sources,
+      sort by label, and omit `annotate`. Missing points stay gaps unless
+      a source defines them as zero. Use only metrics that have a data
+      source; don't treat unpaid payments as promised sales or paid ones
+      as sales guaranteed before payment.
     - For revenue or confirmed payments over a period, query
       `cash_flow--sales_days` with the requested dates and `limit: 365`.
       Chart `days` using `date` as the label and `total_brl` (BRL) or `count`
