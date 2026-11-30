@@ -50,10 +50,9 @@ and the previous application version together, rather than `db:rollback`.
 ## Behavior changes
 
 Tools use `parameters`, and provider timing hooks the transport connection.
-`ChatAgent` controls the `step` loop so valid choices persist their result
-and end the turn without another model request. Invalid choices return an
-error the model can recover from; ordinary tools continue to a model answer;
-tools needing approval pause safely.
+Valid choices persist their result and end the turn without another model
+request. Invalid choices return a recoverable error; ordinary tools continue
+to a model answer; tools needing approval pause safely.
 The earlier RubyLLM upgrade preserved the SSE contract. The subsequent
 [AG-UI migration](adr/0002-ag-ui-assistant-ui.md) replaces those private event
 shapes with typed AG-UI events and assistant-ui rendering.

@@ -177,8 +177,8 @@ claiming a booking, and credential disclosure refusal without tool calls.
 preserves requested dates, and treats zero payments as BRL 0.00 rather than
 missing data. Semantic accuracy and answer relevancy must each reach 0.9;
 declared ordered action traces must match exactly.
-`Evaluations::ChatAdapter` runs `Chat::ReplyStream` → `Chat::Replier` →
-`ChatAgent` in a rollback-only transaction, preserving existing chats and
+`Evaluations::ChatAdapter` runs `Chat::ReplyStream` → `ChatAgent` in a
+rollback-only transaction, preserving existing chats and
 business records. It captures streamed text and the picker tool result and reads
 persisted tool calls; it never reconstructs UI evidence from tool arguments.
 The booking case requires `choice_picker: 1.0` independently of the answer
@@ -236,7 +236,7 @@ app/
 ├── controllers/     # Thin, RESTful (RunsController streams AG-UI)
 ├── models/          # Conversation, Message
 ├── services/
-│   └── chat/        # Chat::Replier + Chat::ReplyStream (LLM stream → AG-UI)
+│   └── chat/        # Chat::ReplyStream (LLM stream → AG-UI)
 ├── tools/           # RubyLLM::Tool subclasses, grouped by domain
 ├── javascript/      # assistant-ui runtime, React chat, and frontend tests
 └── views/           # ERB pages and the React chat mount
@@ -244,10 +244,10 @@ app/
 
 Key rules (full details in [docs/engineering.md](docs/engineering.md)):
 
-- Main chat requests go through `Chat::Replier`, which delegates to `ChatAgent`
-  on the persisted conversation. `ChatAgent` owns instructions, tools, and the
-  reply loop; `Chat::ReplyStream` delivers Server-Sent Events. Domain agents
-  such as `InventoryAgent` and `WeatherAgent` own their focused provider calls.
+- `Chat::ReplyStream` invokes `ChatAgent` on the persisted conversation.
+  `ChatAgent` configures instructions and tools; RubyLLM runs the reply loop.
+  Domain agents such as `InventoryAgent` and `WeatherAgent` own their focused
+  provider calls.
 - Controllers stay thin: validate the AG-UI request, use server-owned history,
   and hand the response stream to `Chat::ReplyStream`. No LLM logic inline.
 - Validations live on the model. Always.

@@ -11,8 +11,8 @@ class Evaluations::ChatAdapter
       chat = Chat.create!
       chat.messages.create!(role: "user", content: question)
       io = StringIO.new
-      replier = Chat::Replier.new(agent: ChatAgent.new(model: @model))
-      Chat::ReplyStream.new(replier: replier).call(chat, io, raise_errors: true)
+      agent = ChatAgent.new(model: @model)
+      Chat::ReplyStream.new(agent: agent).call(chat, io, raise_errors: true)
       response = build_response(chat, stream_events(io.string))
       raise ActiveRecord::Rollback
     end

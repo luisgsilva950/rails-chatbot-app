@@ -3,8 +3,8 @@ class Chat::ReplyStream
   CHOICES_TOOL = "ui--suggest_choices".freeze
   Events = AgUiProtocol::Core::Events
 
-  def initialize(replier: Chat::Replier.new)
-    @replier = replier
+  def initialize(agent: ChatAgent.new)
+    @agent = agent
   end
 
   # Keep lifecycle, failure and closure together; evaluations re-raise after
@@ -14,7 +14,7 @@ class Chat::ReplyStream
     events.call(Chat::AgUiEvents::RunStarted.new(thread_id: chat.id.to_s, run_id: run_id))
     events.snapshot
     chat.after_message { |message| events.message(message) }
-    @replier.call(chat, on_tool_call: events.method(:tool)) { |chunk| events.text(chunk) }
+    @agent.call(chat, on_tool_call: events.method(:tool)) { |chunk| events.text(chunk) }
     events.end_text
     events.snapshot
     events.call(Events::RunFinishedEvent.new(thread_id: chat.id.to_s, run_id: run_id,

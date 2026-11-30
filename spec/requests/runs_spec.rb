@@ -44,8 +44,8 @@ RSpec.describe "AG-UI runs", type: :request do
     expect(response.body).not_to include("event:", '"chunk":', '"done":')
   end
 
-  it "gives the model a preview and stores the full result without sending either to the browser" do
-    catalog_name = "Backend-only catalog data #{'x' * 12_000} stored but not inline"
+  it "stores the full result in the database and gives only the model a preview" do
+    catalog_name = "Backend-only catalog data #{'x' * 12_000} stored but not inline: revisão"
     create(:service_type, name: catalog_name)
     stub_gemini(gemini_response(calls: [ [ Scheduling::ListServiceTypesTool.new.name, {} ] ]), stream: true)
     model_followup = stub_gemini(gemini_response(text: "I found the service catalog."), stream: true)
@@ -54,7 +54,7 @@ RSpec.describe "AG-UI runs", type: :request do
           !request.body.include?("stored but not inline")
       end
 
-    post_run
+    expect { post_run }.not_to change(ActiveStorage::Blob, :count)
 
     expect(response).to have_http_status(:ok)
     expect(response.body).not_to include("Backend-only catalog data")
@@ -66,8 +66,9 @@ RSpec.describe "AG-UI runs", type: :request do
       a_hash_including("id" => result.fetch("messageId"), "toolCallId" => result.fetch("toolCallId"), "content" => result.fetch("content"))
     )
     saved = chat.messages.find_by!(role: "tool")
-    file = chat.with_file_store(tools: :read).file_store.read(saved.spilled_path)
-    expect(JSON.parse(file).first.fetch("name")).to eq(catalog_name)
+    file = chat.ruby_llm_chat_files.find_by!(path: saved.spilled_path)
+    expect(JSON.parse(file.text).first.fetch("name")).to eq(catalog_name)
+    expect(file.file).not_to be_attached
     expect(model_followup).to have_been_requested.once
 
     get chat_path(chat)

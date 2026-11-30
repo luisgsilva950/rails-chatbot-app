@@ -28,7 +28,7 @@ class Chat::AgUiEvents
   def text(chunk)
     return if chunk.content.blank?
 
-    start_text unless @message_id
+    start_text(chunk.message) unless @message_id
     call(Events::TextMessageContentEvent.new(message_id: @message_id, delta: chunk.content))
   end
 
@@ -66,8 +66,8 @@ class Chat::AgUiEvents
 
   private
 
-  def start_text
-    @message_id = Chat::AgUiHistory.id(@chat.messages.order(:id).last)
+  def start_text(message)
+    @message_id = Chat::AgUiHistory.id(message)
     call(Events::TextMessageStartEvent.new(message_id: @message_id))
   end
 end
