@@ -1,14 +1,15 @@
-# RubyLLM 2.1 upgrade
+# RubyLLM upgrade
 
-The app pins RubyLLM `~> 2.1.0`. Application-owned `Chat` and `Message`
+The app pins RubyLLM `~> 2.2.0`. Application-owned `Chat` and `Message`
 records remain in place; RubyLLM owns the model registry, tool calls, usage
 ledger and supporting tables under `ruby_llm_*` names.
 
 ## Existing databases
 
 Back up the primary database and stop application processes, including active
-SSE requests, before migrating. This uses upstream's **rename** strategy;
-old and new application versions must not write concurrently.
+SSE requests, before migrating. Databases still on RubyLLM 1.x use the
+upstream **rename** strategy first. Do not run old and new application
+versions against the same database during the upgrade.
 
 ```bash
 BUNDLE_FROZEN=true bundle install
@@ -25,9 +26,9 @@ For Docker development, prefix each command with `docker compose run --rm web`.
 
 The schema already had RubyLLM 1.16's required message/tool-call columns.
 The checked-in migrations apply the 2.0 prepare, backfill and finish phases
-before the 2.1 additions. They preserve chat/message/model/tool-call IDs,
-structured content, thinking signatures, tool-result links and all five token
-counters. Usage rows record the original provider/model and timestamps.
+before the 2.1 additions and the 2.2 FileStore and run-claim schema. They
+preserve IDs, structured content, thinking signatures, tool-result links
+and token counters. Usage rows retain the original provider and model.
 
 The 2.0 migrations were rendered from the upstream PostgreSQL rename-mode
 templates, retaining validation, concurrent indexes and resumable backfills.
@@ -35,7 +36,7 @@ Their small content-rendering helper is frozen under `db/migrate/support/`,
 with upstream's MIT license, because RubyLLM 2.1 removes its 2.0 helpers.
 Do not replace these historical migrations with calls to the installed gem's
 upgrade generator. This allows both existing databases and fresh installs to
-migrate while using the final 2.1 dependency.
+migrate while using the current RubyLLM dependency.
 
 Legacy message columns and the backfill progress table remain for inspection;
 cleanup can follow in a separate deployment after all environments are
@@ -48,12 +49,12 @@ and the previous application version together, rather than `db:rollback`.
 
 ## Behavior changes
 
-Tools use `parameters`, and provider timing hooks the 2.1 transport connection.
-RubyLLM removed `Tool#halt`, so `ChatAgent` controls the `step` loop. Valid
-choices execute and persist their result, then pause without another model
-request. Invalid choices return an error the model can recover from. Ordinary
-tools continue to a model answer; tools needing approval pause safely. The
-This upgrade originally preserved the SSE contract. The subsequent
+Tools use `parameters`, and provider timing hooks the transport connection.
+`ChatAgent` controls the `step` loop so valid choices persist their result
+and end the turn without another model request. Invalid choices return an
+error the model can recover from; ordinary tools continue to a model answer;
+tools needing approval pause safely.
+The earlier RubyLLM upgrade preserved the SSE contract. The subsequent
 [AG-UI migration](adr/0002-ag-ui-assistant-ui.md) replaces those private event
 shapes with typed AG-UI events and assistant-ui rendering.
 
@@ -61,5 +62,6 @@ The migration specs rehearse the complete historical migration chain in an
 isolated PostgreSQL schema. Request/service specs mock only provider HTTP
 responses and verify streaming, persistence, usage and choices resumption.
 
-Upstream references: [2.0 guide](https://github.com/crmne/ruby_llm/blob/v2.0.0/docs/_reference/upgrading.md)
-and [2.1 guide](https://rubyllm.com/upgrading/).
+Upstream references: [2.0 guide](https://github.com/crmne/ruby_llm/blob/v2.0.0/docs/_reference/upgrading.md),
+[2.1 guide](https://github.com/crmne/ruby_llm/blob/v2.1.1/docs/_reference/upgrading.md),
+and [2.2 guide](https://rubyllm.com/upgrading/).

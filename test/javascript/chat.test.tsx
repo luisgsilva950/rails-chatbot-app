@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { Chat, type ChatConfig } from "../../app/javascript/chat";
@@ -18,7 +18,7 @@ const labels: ChatConfig["labels"] = {
   empty: "Ask a question to get started.",
   toolRunning: "Working…",
   toolError: "Could not complete this step.",
-  chartData: "Chart data",
+  chartPoints: "Chart points (use the arrow keys to navigate)",
   user: "You",
   assistant: "Assistant",
 };
@@ -47,6 +47,14 @@ const textEvents = (text: string, messageId = "message-2") => [
   { type: "TEXT_MESSAGE_CONTENT", messageId, delta: text },
   { type: "TEXT_MESSAGE_END", messageId },
 ];
+
+function measureCharts() {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(600);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(280);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(600);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(280);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 280));
+}
 
 function choiceHistory(label = "Ruby", allowFreeText = false, question = "Which language?", pending = true): ChatConfig["messages"] {
   const payload = { options: [label, "Other"], allow_free_text: allowFreeText };
@@ -115,7 +123,8 @@ describe("Rails assistant-ui chat with the real AG-UI runtime", () => {
     await waitFor(() => expect((screen.getByLabelText(labels.placeholder) as HTMLTextAreaElement).disabled).toBe(false));
   });
 
-  it("renders an executed bar chart from AG-UI, with the exact values available as a table", async () => {
+  it("renders a bar chart with generic references and markers and reveals exact values on hover", async () => {
+    measureCharts();
     const events = stream();
     const fetch = vi.fn().mockResolvedValue(events.response);
     vi.stubGlobal("fetch", fetch);
@@ -124,7 +133,9 @@ describe("Rails assistant-ui chat with the real AG-UI runtime", () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
     const { runId } = JSON.parse(fetch.mock.calls[0]![1].body);
     const data = { chart_type: "bar", title: "Revenue by day", value_label: "BRL",
-      points: [{ label: "Mon", value: -12.5 }, { label: "Tue", value: 0 }] };
+      points: [{ label: "Mon", value: -12.5 }, { label: "Tue", value: 0 }],
+      thresholds: [{ label: "Target", value: 15 }],
+      markers: [{ label: "Campaign launch", point_index: 1 }] };
     await act(async () => {
       events.send(started(runId),
         { type: "TOOL_CALL_START", toolCallId: "chart", toolCallName: "ui--render_chart", parentMessageId: "chart-message" },
@@ -139,15 +150,25 @@ describe("Rails assistant-ui chat with the real AG-UI runtime", () => {
       events.close();
     });
     const chart = await screen.findByRole("figure", { name: "Revenue by day (BRL)" });
-    expect(within(chart).getByRole("img", { name: "bar chart with 2 data points" })).toBeTruthy();
+    const plot = await within(chart).findByRole("application", { name: "Revenue by day" });
+    expect(within(chart).getByText("Target:")).toBeTruthy();
+    expect(within(chart).getByText("Campaign launch:")).toBeTruthy();
     expect(await screen.findByText("Here is the comparison.")).toBeTruthy();
-    await userEvent.click(screen.getByText(labels.chartData));
-    const table = screen.getByRole("table", { name: "BRL" });
-    expect(within(table).getByRole("row", { name: "Mon -12.5" })).toBeTruthy();
-    expect(within(table).getByRole("row", { name: "Tue 0" })).toBeTruthy();
+    const wrapper = plot.closest(".recharts-wrapper")!;
+    expect(within(chart).queryByText("Chart data")).toBeNull();
+    expect(within(chart).queryByText("Mon: -12.5 BRL")).toBeNull();
+    fireEvent.mouseMove(wrapper, { clientX: 180, clientY: 120 });
+    expect(await within(chart).findByText("Mon: -12.5 BRL")).toBeTruthy();
+    fireEvent.mouseMove(wrapper, { clientX: 440, clientY: 120 });
+    expect(await within(chart).findByText("Tue: 0 BRL")).toBeTruthy();
+    expect(within(chart).getByText("Campaign launch")).toBeTruthy();
+    expect(within(chart).queryByText("Mon: -12.5 BRL")).toBeNull();
+    fireEvent.mouseLeave(wrapper);
+    await waitFor(() => expect(within(chart).queryByText("Tue: 0 BRL")).toBeNull());
   });
 
-  it("restores charts from history and hides raw diagnostics for rejected chart results", async () => {
+  it("restores keyboard-navigable charts from history without exposing raw errors", async () => {
+    measureCharts();
     vi.stubGlobal("fetch", vi.fn());
     const data = { chart_type: "line", title: "Daily bookings", value_label: "Bookings",
       points: [{ label: "Mon", value: 2 }, { label: "Tue", value: 5 }] };
@@ -160,7 +181,19 @@ describe("Rails assistant-ui chat with the real AG-UI runtime", () => {
       { id: "result-2", role: "tool", toolCallId: "invalid", content: '{"error":"private validation detail"}' },
     ])} />);
     const chart = await screen.findByRole("figure", { name: "Daily bookings (Bookings)" });
-    expect(within(chart).getByRole("img", { name: "line chart with 2 data points" })).toBeTruthy();
+    const plot = await within(chart).findByRole("application", { name: "Daily bookings" });
+    const user = userEvent.setup();
+    expect(within(chart).queryByRole("list")).toBeNull();
+    await user.tab();
+    expect(document.activeElement).toBe(plot);
+    expect(await within(chart).findByText("Mon: 2 Bookings")).toBeTruthy();
+    await user.keyboard("{ArrowRight}");
+    expect(await within(chart).findByText("Tue: 5 Bookings")).toBeTruthy();
+    await user.keyboard("{ArrowLeft}");
+    expect(await within(chart).findByText("Mon: 2 Bookings")).toBeTruthy();
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: labels.placeholder }));
+    expect(within(chart).queryByText("Mon: 2 Bookings")).toBeNull();
     expect(screen.getByText(labels.toolError)).toBeTruthy();
     expect(screen.queryByText("private validation detail")).toBeNull();
   });

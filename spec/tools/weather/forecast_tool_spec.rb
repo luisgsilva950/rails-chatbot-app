@@ -4,7 +4,7 @@ RSpec.describe Weather::ForecastTool do
   let(:tool) { described_class.new }
 
   it "returns weather data for a single day when end_date is omitted" do
-    result = tool.execute(start_date: "2026-05-03")
+    result = tool.call(start_date: "2026-05-03")
 
     expect(result[:start_date]).to eq("2026-05-03")
     expect(result[:end_date]).to   eq("2026-05-03")
@@ -20,6 +20,6 @@ RSpec.describe Weather::ForecastTool do
   end
 
   it "returns an error for invalid input" do
-    expect(tool.execute(start_date: "bad")).to eq(error: "Invalid date. Use YYYY-MM-DD.")
+    expect(tool.call(start_date: "bad")).to eq(error: "Invalid date. Use YYYY-MM-DD.")
   end
 end

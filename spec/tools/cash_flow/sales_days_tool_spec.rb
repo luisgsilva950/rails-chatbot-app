@@ -15,6 +15,7 @@ RSpec.describe CashFlow::SalesDaysTool do
 
     expect(result[:start_date]).to eq("2026-04-03")
     expect(result[:end_date]).to   eq("2026-05-03")
+    expect(result[:truncated]).to be(false)
     expect(result[:days]).to eq([
       { date: "2026-05-03", total_brl: 150.0, count: 2 },
       { date: "2026-05-01", total_brl: 200.0, count: 1 }
@@ -29,6 +30,7 @@ RSpec.describe CashFlow::SalesDaysTool do
     create(:payment, paid_at: Time.zone.local(2026, 5,  2, 10), amount_cents: 9_000)
 
     result = tool.execute(start_date: "2026-04-29", end_date: "2026-04-30", limit: 1)
+    expect(result[:truncated]).to be(true)
 
     expect(result[:days]).to eq([
       { date: "2026-04-30", total_brl: 30.0, count: 1 }

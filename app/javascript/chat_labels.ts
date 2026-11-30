@@ -15,7 +15,7 @@ export type ChatLabels = {
   empty: string;
   toolRunning: string;
   toolError: string;
-  chartData: string;
+  chartPoints: string;
   user: string;
   assistant: string;
 };
