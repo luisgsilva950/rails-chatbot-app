@@ -90,6 +90,12 @@ class ChatAgent
     - If a tool fails or has no data, say so clearly in the final
       reply, without promising to "try again".
 
+    Showing charts:
+    - When the user asks to see data plotted, call `ui--render_chart` with
+      values from the user or the relevant data tools. Never invent missing
+      points. Use bars for comparisons and lines for time trends. Include
+      the unit or measure, then briefly explain the result.
+
     Offering choices:
     - Any turn that ends by asking the user to choose from a small,
       known set MUST call `ui--suggest_choices` in that same turn. This
@@ -139,6 +145,7 @@ class ChatAgent
     CustomerLookup::FindCustomerByPhoneTool,
     Inventory::AskAgentTool,
     Weather::AskAgentTool,
+    Ui::RenderChartTool,
     Ui::SuggestChoicesTool
   ].freeze
 

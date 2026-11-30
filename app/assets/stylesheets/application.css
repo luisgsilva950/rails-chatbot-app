@@ -320,6 +320,23 @@ html:has(.chat), body:has(.chat) { overflow: hidden; }
 
 .chat-typing { padding: 0.6rem 0.5rem; }
 
+/* ─── Charts ──────────────────────────────────────────────────────── */
+
+.chat-chart { margin: 0; overflow-wrap: anywhere; }
+.chat-chart figcaption span { color: var(--muted); }
+.chat-chart svg { display: block; max-width: 100%; height: auto; }
+.chat-chart svg text { fill: var(--muted); font-size: 10px; }
+.chat-chart svg rect,
+.chat-chart svg circle { fill: var(--primary); }
+.chat-chart__axis { stroke: var(--border); }
+.chat-chart__line { fill: none; stroke: var(--primary); stroke-width: 2; }
+.chat-chart summary { color: var(--muted); cursor: pointer; }
+.chat-chart table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.chat-chart th,
+.chat-chart td { border-top: 1px solid var(--border); padding: 0.2rem; }
+.chat-chart th { font-weight: normal; text-align: start; }
+.chat-chart td { text-align: end; }
+
 /* ─── Choices ─────────────────────────────────────────────────────── */
 
 .chat-choices {

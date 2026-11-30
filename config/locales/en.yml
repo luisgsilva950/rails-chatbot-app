@@ -11,6 +11,7 @@ en:
     choices_label: "Suggested replies"
     choices_free_text: "Or type another answer…"
     choices_send: "Send reply"
+    chart_data: "Chart data"
     error: "Could not send the message. Please try again."
     invalid_request: "This message could not be sent. Reload the conversation and try again."
     stale: "This conversation has changed or is still replying. Reload it before sending again."
