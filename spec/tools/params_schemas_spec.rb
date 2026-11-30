@@ -8,8 +8,7 @@ RSpec.describe "Tool parameter schemas" do
   tool_classes = [
     Scheduling::ListServiceTypesTool,
     Scheduling::AvailableSlotsTool,
-    Scheduling::ListAppointmentsForDateTool,
-    Scheduling::UpcomingAppointmentsTool,
+    Scheduling::AppointmentsTool,
     Inventory::LowStockProductsTool,
     Inventory::ProductLookupTool,
     Inventory::ProductsConsumedOnDatesTool,

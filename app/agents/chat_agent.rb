@@ -67,11 +67,10 @@ class ChatAgent
       question about free time, use `scheduling--available_slots`. It
       takes a date and a service id and returns the start times that are
       actually free for that service.
-    - Only that tool answers availability. Never infer it from
-      `scheduling--list_appointments_for_date` or
-      `scheduling--upcoming_appointments`: those return slots already
-      TAKEN — the agenda — and a day with many bookings is a busy day,
-      not a full one.
+    - `scheduling--appointments` returns agenda records, not free slots.
+      For upcoming bookings use list mode without dates. For a specific
+      day pass it as both start and end. Use `next_page` with the same
+      filters if asked for more. A busy day is not necessarily a full one.
     - Trust the answer in both directions: an empty list means nothing is
       free that day (say so, and offer another day), and a full list
       means there is plenty of room. The shop is closed on Sundays.
@@ -90,9 +89,11 @@ class ChatAgent
       reply, without promising to "try again".
 
     Showing charts:
-    - Run the query tools first, then call `ui--render_chart` with `sources`.
-      Each source names a `source_tool` and its fields. It uses the last
-      result in this turn unless you pass a 1-based `source_index`.
+    - Run the data tools first, then call `ui--render_chart` with `sources`.
+      Any completed tool in this turn can supply structured rows. Each
+      source names a `source_tool` and its fields. Omit `source_index`
+      to use that tool's latest result in this turn. Only pass a 1-based
+      index to pick a different result of that same tool in this turn.
       Don't pass file paths or copy values into the chart call. Use bars
       to compare categories and lines to show trends. To compare several
       series across dates or other ordered labels, use `chart_type: "line"`.
@@ -108,11 +109,18 @@ class ChatAgent
       `cash_flow--sales_days` with the requested dates and `limit: 365`.
       Chart `days` using `date` as the label and `total_brl` (BRL) or `count`
       (payments) as the value. For a single series, enable annotations.
-      Use `fill_dates` with `start_date` and `end_date`: a day with no
-      confirmed payments is zero.
+      Set `fill_dates: true`: a day with no confirmed payments is zero.
       Show the chart even when the user asks only for a total or best day,
       unless they request text only. Answer in text too; use the chart's
       `total` for a period total when available. Payments are not items sold or profit.
+    - For completed versus booked services over a period, query
+      `scheduling--appointments` in `daily_summary` mode with both dates.
+      Compare `completed_brl` with `booked_brl`, or `completed_count` with
+      `booked_count` when asked for volume. Use the same result twice,
+      with `date` as the label and `fill_dates: true` on both series.
+      Booked means scheduled or in progress. BRL amounts are recorded
+      appointment totals, not receipts. Keep paid revenue separate unless
+      explicitly asked to compare cash received with the value of bookings.
     - For weather charts, use the structured `weather--forecast` result:
       plot `days` by `date`, using `temperature_c` or `precipitation_mm`.
       Label the data as mock, and omit `fill_dates` so missing observations
@@ -120,8 +128,10 @@ class ChatAgent
       the weather specialist.
     - For catalog charts, reuse `scheduling--list_service_types` (e.g.,
       group by `category` and count, or plot `price_brl` by `name`).
-    - If a measure has no supported query source or cannot be charted,
+    - If no tool returned the requested data in a chartable form,
       say so. Don't substitute another metric or shorten the requested period.
+      Call the chart tool before writing the final reply. Only say a chart
+      is shown if the tool succeeded; use the error to correct invalid inputs.
 
     Offering choices:
     - Any turn that ends by asking the user to choose from a small,
@@ -165,8 +175,7 @@ class ChatAgent
   DEFAULT_TOOLS = [
     Scheduling::ListServiceTypesTool,
     Scheduling::AvailableSlotsTool,
-    Scheduling::ListAppointmentsForDateTool,
-    Scheduling::UpcomingAppointmentsTool,
+    Scheduling::AppointmentsTool,
     CashFlow::DailyRevenueTool,
     CashFlow::SalesDaysTool,
     CustomerLookup::FindCustomerByPhoneTool,
@@ -177,43 +186,24 @@ class ChatAgent
     Ui::SuggestChoicesTool
   ].freeze
 
-  CHART_SOURCE_NAMES = [ Scheduling::ListServiceTypesTool, CashFlow::SalesDaysTool, Weather::ForecastTool ]
-    .map(&:tool_name).freeze
-
   def initialize(tools: DEFAULT_TOOLS, model: RubyLLM.config.default_model)
     @tools = tools
     @model = model
   end
 
-  # Execute each step so a valid choice picker can end the current turn.
-  # Execute and persist the choices result before pausing; invalid choices
-  # remain recoverable and ordinary domain tools continue to a model reply.
-  def call(chat, on_tool_call: nil, &on_chunk)
+  def call(chat, on_tool_call: nil, &)
     turn_id = chat.messages.where(role: "user").reorder(id: :desc).pick(:id)
     return unless turn_id
 
-    choices_presented = false
-    chat.before_tool_call do |tool_call|
-      on_tool_call&.call(tool_call)
-      choices_presented ||= choices?(tool_call)
-    end
+    chat.before_tool_call(&on_tool_call) if on_tool_call
     chat.with_file_store(tools: :read) if @tools.include?(Ui::RenderChartTool)
     tools = @tools.map do |tool|
-      tool == Ui::RenderChartTool ? tool.new(chat: chat, turn_id: turn_id, source_tools: CHART_SOURCE_NAMES) : tool
+      tool == Ui::RenderChartTool ? tool.new(chat: chat, turn_id: turn_id) : tool
     end
-    chat.with_model(@model).with_instructions(instructions).with_tools(*tools)
-    loop do
-      chat.step(&on_chunk)
-      break if chat.complete? || chat.waiting? || choices_presented
-    end
+    chat.with_model(@model).with_instructions(instructions).with_tools(*tools).complete(&)
   end
 
   private
-
-  def choices?(tool_call)
-    tool_call.name == Ui::SuggestChoicesTool.new.name &&
-      Ui::SuggestChoicesTool.normalize(tool_call.arguments.with_indifferent_access[:options]).present?
-  end
 
   def instructions
     format(SYSTEM_INSTRUCTIONS_TEMPLATE, today: Date.current.iso8601)

@@ -44,8 +44,8 @@ RSpec.describe "AG-UI runs", type: :request do
     expect(response.body).not_to include("event:", '"chunk":', '"done":')
   end
 
-  it "gives the model a preview and stores the full result without sending either to the browser" do
-    catalog_name = "Backend-only catalog data #{'x' * 12_000} stored but not inline"
+  it "stores the full result in the database and gives only the model a preview" do
+    catalog_name = "Backend-only catalog data #{'x' * 12_000} stored but not inline: revisão"
     create(:service_type, name: catalog_name)
     stub_gemini(gemini_response(calls: [ [ Scheduling::ListServiceTypesTool.new.name, {} ] ]), stream: true)
     model_followup = stub_gemini(gemini_response(text: "I found the service catalog."), stream: true)
@@ -54,7 +54,7 @@ RSpec.describe "AG-UI runs", type: :request do
           !request.body.include?("stored but not inline")
       end
 
-    post_run
+    expect { post_run }.not_to change(ActiveStorage::Blob, :count)
 
     expect(response).to have_http_status(:ok)
     expect(response.body).not_to include("Backend-only catalog data")
@@ -66,8 +66,9 @@ RSpec.describe "AG-UI runs", type: :request do
       a_hash_including("id" => result.fetch("messageId"), "toolCallId" => result.fetch("toolCallId"), "content" => result.fetch("content"))
     )
     saved = chat.messages.find_by!(role: "tool")
-    file = chat.with_file_store(tools: :read).file_store.read(saved.spilled_path)
-    expect(JSON.parse(file).first.fetch("name")).to eq(catalog_name)
+    file = chat.ruby_llm_chat_files.find_by!(path: saved.spilled_path)
+    expect(JSON.parse(file.text).first.fetch("name")).to eq(catalog_name)
+    expect(file.file).not_to be_attached
     expect(model_followup).to have_been_requested.once
 
     get chat_path(chat)
@@ -82,8 +83,8 @@ RSpec.describe "AG-UI runs", type: :request do
     payment = create(:payment, paid_at: Time.zone.local(2026, 5, 5, 12), amount_cents: 12_550)
     args = { start_date: "2026-05-04", end_date: "2026-05-05", limit: 365 }
     chart_args = { chart_type: "line", title: "Daily revenue", value_label: "BRL", annotate: true,
-      sources: [ { source_tool: "cash_flow--sales_days", rows_key: "days", label_key: "date",
-        value_key: "total_brl", fill_dates: { start_key: "start_date", end_key: "end_date" } } ] }
+      sources: [ { source_tool: "cash_flow--sales_days", label_key: "date",
+        value_key: "total_brl", fill_dates: true } ] }
     provider = stub_gemini(
       gemini_response(calls: [ [ "cash_flow--sales_days", args ] ]),
       render_chart_response(chart_args),
@@ -152,7 +153,7 @@ RSpec.describe "AG-UI runs", type: :request do
         value_label: "Revenue (BRL)", annotate: true, sources: [
           { source_tool: "weather--forecast", rows_key: "days", label_key: "date", value_key: "precipitation_mm" },
           { source_tool: "cash_flow--sales_days", rows_key: "days", label_key: "date", value_key: "total_brl",
-            fill_dates: { start_key: "start_date", end_key: "end_date" } }
+            fill_dates: true }
         ]),
       gemini_response(text: "The plot compares observed dates, not causation."),
       stream: true
@@ -205,6 +206,74 @@ RSpec.describe "AG-UI runs", type: :request do
     )
   end
 
+  it "charts completed and booked appointment values for the same period without exposing booking details" do
+    create(:appointment, scheduled_at: Time.zone.local(2026, 5, 1, 0), status: "completed", total_cents: 12_550)
+    create(:appointment, scheduled_at: Time.zone.local(2026, 5, 1, 10), status: "scheduled", total_cents: 8_000)
+    create(:appointment, scheduled_at: Time.zone.local(2026, 5, 1, 11), status: "in_progress", total_cents: 13_250)
+    create(:appointment, scheduled_at: Time.zone.local(2026, 5, 2, 10), status: "canceled", total_cents: 18_000)
+    create(:appointment, scheduled_at: Time.zone.local(2026, 5, 2, 11), status: "no_show", total_cents: 20_000)
+    create(:appointment, scheduled_at: Time.zone.local(2026, 5, 3, 23, 59), status: "scheduled", total_cents: 5_000)
+    create(:appointment, scheduled_at: Time.zone.local(2026, 5, 4, 0), status: "completed", total_cents: 6_000)
+    query = "scheduling--appointments"
+    source = { source_tool: query, label_key: "date", fill_dates: true }
+    stub_gemini(
+      gemini_response(calls: [ [ query, { mode: "daily_summary", start_date: "2026-05-01", end_date: "2026-05-03" } ] ]),
+      render_chart_response(chart_type: "line", title: "Completed vs. booked services", value_label: "BRL", sources: [
+        source.merge(series_label: "Completed", value_key: "completed_brl"),
+        source.merge(series_label: "Booked", value_key: "booked_brl")
+      ]),
+      gemini_response(text: "These are appointment totals, not receipts."),
+      stream: true
+    )
+
+    post_run(ag_ui_input(chat, content: "Plot completed and booked service values for May 1 to 3."))
+
+    results = ag_ui_events(response.body).select { |event| event["type"] == "TOOL_CALL_RESULT" }
+    expect(results.first.fetch("content")).to eq(Chat::AgUiHistory::TOOL_COMPLETION)
+    expect(JSON.parse(results.last.fetch("content"))).to include(
+      "chart_type" => "multi_line", "series" => [ "Completed", "Booked" ],
+      "points" => [
+        { "label" => "2026-05-01", "values" => [ 125.5, 212.5 ] },
+        { "label" => "2026-05-02", "values" => [ 0, 0 ] },
+        { "label" => "2026-05-03", "values" => [ 0, 50 ] }
+      ]
+    )
+  end
+
+  it "charts structured results from the appointment list without sending the raw lists to the browser" do
+    customer = create(:customer, name: "Private chart customer")
+    create(:appointment, customer: customer, scheduled_at: Time.zone.local(2026, 5, 1, 10), status: "scheduled")
+    create(:appointment, scheduled_at: Time.zone.local(2026, 5, 2, 10), status: "scheduled")
+    create(:appointment, scheduled_at: Time.zone.local(2026, 5, 2, 11), status: "scheduled")
+    create(:appointment, scheduled_at: Time.zone.local(2026, 5, 2, 12), status: "canceled")
+    query = "scheduling--appointments"
+    source = { source_tool: query, label_key: "status", aggregation: "count" }
+    stub_gemini(
+      gemini_response(calls: [ [ query, { start_date: "2026-05-01", end_date: "2026-05-01" } ],
+        [ query, { start_date: "2026-05-02", end_date: "2026-05-02" } ] ]),
+      render_chart_response(chart_type: "line", title: "Appointments by status", value_label: "appointments", sources: [
+        source.merge(series_label: "May 1", source_index: 1),
+        source.merge(series_label: "May 2", source_index: 2)
+      ]),
+      gemini_response(text: "Here is the comparison by status."),
+      stream: true
+    )
+
+    post_run(ag_ui_input(chat, content: "Chart appointment status counts for May 1 and May 2."))
+
+    results = ag_ui_events(response.body).select { |event| event["type"] == "TOOL_CALL_RESULT" }
+    expect(results.first(2).pluck("content")).to eq([ Chat::AgUiHistory::TOOL_COMPLETION ] * 2)
+    expect(JSON.parse(results.last.fetch("content"))).to include(
+      "chart_type" => "multi_line", "series" => [ "May 1", "May 2" ],
+      "points" => [
+        { "label" => "canceled", "values" => [ nil, 1 ] },
+        { "label" => "scheduled", "values" => [ 1, 2 ] }
+      ]
+    )
+    expect(response.body).not_to include(customer.name)
+    expect(Chat::AgUiHistory.new.call(chat).to_json).not_to include(customer.name)
+  end
+
   it "charts the full spilled catalog by category without leaking unselected fields" do
     create(:service_type, name: "A long private name #{'x' * 12_000}", category: "wash")
     create(:service_type, name: "Wash two", category: "wash")
@@ -233,7 +302,7 @@ RSpec.describe "AG-UI runs", type: :request do
 
     chat.with_file_store(tools: :read).file_store.delete(source.spilled_path)
     turn_id = chat.messages.where(role: "user").pick(:id)
-    tool = Ui::RenderChartTool.new(chat: chat, turn_id: turn_id, source_tools: [ source_tool ])
+    tool = Ui::RenderChartTool.new(chat: chat, turn_id: turn_id)
     expect(tool.execute(**chart_args)).to eq(error: "Chart data file not found. Run the query again.")
     expect(Chat::AgUiHistory.new.call(chat)).to include(
       a_hash_including("toolCallId" => start.fetch("toolCallId"), "content" => result.fetch("content"))
@@ -244,7 +313,7 @@ RSpec.describe "AG-UI runs", type: :request do
     args = { start_date: "2026-01-01", end_date: "2026-12-31", limit: 365 }
     chart_args = { chart_type: "line", title: "Daily revenue", value_label: "BRL",
       sources: [ { source_tool: "cash_flow--sales_days", rows_key: "days", label_key: "date",
-        value_key: "total_brl", fill_dates: { start_key: "start_date", end_key: "end_date" } } ] }
+        value_key: "total_brl", fill_dates: true } ] }
     stub_gemini(
       gemini_response(calls: [ [ "cash_flow--sales_days", args ] ]),
       render_chart_response(chart_args),

@@ -9,15 +9,15 @@ class Ui::ChartSeries
     @data = data
   end
 
-  def values(label_key: nil, value_key: nil, rows_key: "rows", aggregation: "none", fill_dates: nil)
+  def values(label_key: nil, value_key: nil, rows_key: nil, aggregation: "none", fill_dates: false)
     raise Invalid, "Choose a supported aggregation and order." unless AGGREGATIONS.include?(aggregation)
     raise Invalid, "Choose a label field and a numeric value field." if label_key.blank? || (aggregation != "count" && value_key.blank?)
 
-    rows = field(@data, rows_key)
+    rows = rows_key.nil? ? default_rows : field(@data, rows_key)
     raise Invalid, "Select an array of records from the query result." unless rows.is_a?(Array)
 
     values = project(rows, label_key, value_key, aggregation)
-    fill_missing_dates(values, fill_dates) if fill_dates
+    fill_missing_dates(values) if fill_dates
     values
   end
 
@@ -41,6 +41,15 @@ class Ui::ChartSeries
   end
 
   private
+
+  def default_rows
+    return unless @data.is_a?(Hash)
+
+    @data.fetch("rows") do
+      arrays = @data.values.grep(Array)
+      arrays.first if arrays.one?
+    end
+  end
 
   def field(record, key)
     return unless record.is_a?(Hash)
@@ -68,11 +77,11 @@ class Ui::ChartSeries
     values
   end
 
-  def fill_missing_dates(values, options)
+  def fill_missing_dates(values)
     raise Invalid, "The query was truncated; fetch the complete range before filling dates." if field(@data, "truncated")
 
-    start_date = date(field(@data, field(options, "start_key")))
-    end_date = date(field(@data, field(options, "end_key")))
+    start_date = date(field(@data, "start_date"))
+    end_date = date(field(@data, "end_date"))
     range = start_date..end_date
     unless (end_date - start_date + 1).between?(1, MAX_POINTS) && values.keys.all? { |label| range.cover?(date(label)) }
       raise Invalid, "Choose a range of 1 to #{MAX_POINTS} days covering all chart labels."

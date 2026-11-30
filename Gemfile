@@ -12,8 +12,6 @@ gem "puma", ">= 5.0"
 gem "jsbundling-rails"
 # Hotwire's SPA-like page accelerator [https://turbo.hotwired.dev]
 gem "turbo-rails"
-# Build JSON APIs with ease [https://github.com/rails/jbuilder]
-gem "jbuilder"
 
 # Use Active Model has_secure_password [https://guides.rubyonrails.org/active_model_basics.html#securepassword]
 # gem "bcrypt", "~> 3.1.7"
@@ -36,7 +34,7 @@ gem "thruster", require: false
 # Use Active Storage variants [https://guides.rubyonrails.org/active_storage_overview.html#transforming-images]
 gem "image_processing", "~> 1.2"
 
-# LLM client — provider-agnostic wrapper used by Chat::Replier
+# LLM client — provider-agnostic framework used by ChatAgent
 gem "ruby_llm", "~> 2.2.0"
 gem "ruby_llm-agent-evaluations", "0.3.0", require: "ruby_llm/evaluations"
 # Typed AG-UI events and the standard SSE encoder.
@@ -66,9 +64,8 @@ group :development do
 end
 
 
-  # Coverage + HTTP boundary recording for LLM specs.
+  # Coverage and HTTP stubs for specs.
   gem "simplecov", require: false
-  gem "vcr",       require: false
   gem "webmock",   require: false
 group :test do
   # Use system testing [https://guides.rubyonrails.org/testing.html#system-testing]

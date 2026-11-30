@@ -26,8 +26,8 @@ One thing, done well.
   **`ag-ui-protocol`** Ruby SDK
 - **assistant-ui + React** for the chat, hosted in ERB with Turbo navigation
 - **Node.js 24 + esbuild** through `jsbundling-rails`, with locked npm dependencies
-- **`ruby_llm` 2.1** for the LLM
-- **RSpec** + FactoryBot + VCR
+- **`ruby_llm` 2.2** for the LLM
+- **RSpec** + FactoryBot + WebMock
 - **Kamal 2** + Docker for deploy
 
 The chat uses assistant-ui's message, composer, and thread primitives with
@@ -177,8 +177,8 @@ claiming a booking, and credential disclosure refusal without tool calls.
 preserves requested dates, and treats zero payments as BRL 0.00 rather than
 missing data. Semantic accuracy and answer relevancy must each reach 0.9;
 declared ordered action traces must match exactly.
-`Evaluations::ChatAdapter` runs `Chat::ReplyStream` → `Chat::Replier` →
-`ChatAgent` in a rollback-only transaction, preserving existing chats and
+`Evaluations::ChatAdapter` runs `Chat::ReplyStream` → `ChatAgent` in a
+rollback-only transaction, preserving existing chats and
 business records. It captures streamed text and the picker tool result and reads
 persisted tool calls; it never reconstructs UI evidence from tool arguments.
 The booking case requires `choice_picker: 1.0` independently of the answer
@@ -236,7 +236,7 @@ app/
 ├── controllers/     # Thin, RESTful (RunsController streams AG-UI)
 ├── models/          # Conversation, Message
 ├── services/
-│   └── chat/        # Chat::Replier + Chat::ReplyStream (LLM stream → AG-UI)
+│   └── chat/        # Chat::ReplyStream (LLM stream → AG-UI)
 ├── tools/           # RubyLLM::Tool subclasses, grouped by domain
 ├── javascript/      # assistant-ui runtime, React chat, and frontend tests
 └── views/           # ERB pages and the React chat mount
@@ -244,9 +244,8 @@ app/
 
 Key rules (full details in [docs/engineering.md](docs/engineering.md)):
 
-- Main chat requests go through `Chat::Replier`, which delegates to `ChatAgent`
-  on the persisted conversation. `ChatAgent` owns instructions, tools, and the
-  reply loop; `Chat::ReplyStream` delivers Server-Sent Events. Domain agents
+- `Chat::ReplyStream` streams the main chat from `ChatAgent`, which configures
+  the persisted conversation and uses RubyLLM's completion loop. Domain agents
   such as `InventoryAgent` and `WeatherAgent` own their focused provider calls.
 - Controllers stay thin: validate the AG-UI request, use server-owned history,
   and hand the response stream to `Chat::ReplyStream`. No LLM logic inline.
@@ -270,7 +269,7 @@ bin/ci                              # the complete local CI workflow
 ```
 
 - 100% line and branch coverage on new code (simplecov).
-- Mocks only for the LLM provider (VCR with filtered API keys).
+- Stub only external provider HTTP with WebMock.
 - Real Postgres in tests.
 - Browser tests use headless Chrome; `CHROME_BIN` and `CHROMEDRIVER_PATH`
   optionally select local binaries. Provider HTTP is mocked, including for

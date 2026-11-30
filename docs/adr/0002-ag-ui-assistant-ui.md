@@ -57,17 +57,19 @@ is user input, not permission to execute an arbitrary tool or mutation.
 
 ## Inline charts
 
-`ui--render_chart` takes a `sources` array. Each entry names a query tool
+`ui--render_chart` takes a `sources` array. Each entry names a tool
 and optionally a 1-based result number. By default it uses the latest
 completed result from that tool in the same chat turn. Short results come
 directly from the tool message; long ones (over 10,000 characters) come from
 RubyLLM's native FileStore.
 The model sends fields and transformations, not data rows or file paths.
 
-The renderer accepts structured results from approved query tools. Each source
-selects its label and value fields independently and may aggregate repeated
-labels. Fill dates with zeros only when the query defines missing days as zero
-and the result covers the full requested period.
+Any tool that completed in the current turn can supply structured rows. Each
+source selects its label and value fields independently and may aggregate
+repeated labels. If `rows_key` is omitted, the renderer uses `rows` or the only
+top-level array; other results with multiple arrays need an explicit key.
+Set `fill_dates: true` only when the query defines missing days as zero and
+reports the complete range in `start_date` and `end_date`.
 
 A scatter plot takes two sources, for X and Y. Rails matches rows by their
 selected label and plots only observations present in both sources.
@@ -77,6 +79,12 @@ aligns them on every label that appears in any source. A missing observation
 leaves a gap and appears as a dash in the tooltip; an actual zero is plotted.
 Series can use different results or different projections of the same result.
 The tooltip shows each series for the selected label.
+
+`scheduling--appointments` lists individual appointments in pages or, in
+`daily_summary` mode, counts and sums all matching appointments per day over
+the requested period. For charts of a whole period, use the summary rather
+than a page of results. Booked means scheduled or in progress; appointment
+values are not payment totals.
 
 The standard AG-UI `TOOL_CALL_RESULT` carries the final chart to assistant-ui,
 which renders it with Recharts. Hover, tap, or use the arrow keys to see

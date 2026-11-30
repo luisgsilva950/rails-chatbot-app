@@ -5,23 +5,20 @@ class Ui::RenderChartTool < ApplicationTool
   SOURCE_COUNTS = { "bar" => 1..1, "line" => 1..Ui::MultiLineChart::MAX_SERIES, "scatter" => 2..2 }.freeze
   SELECTION_KEYS = %i[rows_key label_key value_key aggregation fill_dates].freeze
 
-  description "Charts completed queries in this turn. A line chart can compare named series on one axis. A scatter chart matches two sources by label (X first, then Y). Pass selectors, not the data."
+  description "Charts structured results from any completed tool in this turn. A line chart can compare named series on one axis. A scatter chart matches two sources by label (X first, then Y). Pass selectors, not the data."
 
   parameters do
     string :chart_type, enum: SOURCE_COUNTS.keys
-    array :sources, min_items: 1, max_items: Ui::MultiLineChart::MAX_SERIES, description: "Queries to plot. Name each source for multiple lines; for scatter the first supplies X and the second supplies Y." do
+    array :sources, min_items: 1, max_items: Ui::MultiLineChart::MAX_SERIES, description: "Tool results to plot. Name each source for multiple lines; for scatter the first supplies X and the second supplies Y." do
       object do
-        string :source_tool, description: "Query tool name. Run it before this tool."
-        integer :source_index, required: false, description: "1-based completed result in this turn. Defaults to the last."
+        string :source_tool, description: "Name of the tool that produced the rows. Run it before this tool."
+        integer :source_index, required: false, description: "1-based index among completed results of this source_tool in this turn. Omit to select its latest result."
         string :series_label, required: false, description: "Distinct legend label; required when comparing multiple lines."
-        string :rows_key, required: false, description: "Top-level array in the query result. Defaults to rows."
+        string :rows_key, required: false, description: "Top-level array to chart. If omitted, use rows or the only top-level array."
         string :label_key, description: "Text column used to label, group, or match points across sources."
         string :value_key, required: false, description: "Numeric column to plot; omit for aggregation=count."
         string :aggregation, enum: Ui::ChartSeries::AGGREGATIONS, required: false, description: "Combine records with the same label. Default: none."
-        object :fill_dates, required: false, description: "Fill missing calendar days with zero only if the source defines them as zero." do
-          string :start_key, description: "Result field for the inclusive start date."
-          string :end_key, description: "Result field for the inclusive end date."
-        end
+        boolean :fill_dates, required: false, description: "Fill missing calendar days with zero over the query's reported date range. Use only when missing days mean zero."
       end
     end
     string :title
@@ -31,10 +28,9 @@ class Ui::RenderChartTool < ApplicationTool
     boolean :annotate, required: false, description: "Include average, maximum, peak, and total for a single series or scatter Y values. Omit for multiple lines."
   end
 
-  def initialize(chat:, turn_id:, source_tools:)
+  def initialize(chat:, turn_id:)
     @chat = chat
     @turn_id = turn_id
-    @source_tools = source_tools
   end
 
   def execute(chart_type:, sources:, title:, value_label:, x_value_label: nil, order: "label_asc", annotate: false)
@@ -70,7 +66,6 @@ class Ui::RenderChartTool < ApplicationTool
   def source_values(source, queries)
     name = source[:source_tool]
     index = source[:source_index]
-    raise Ui::ChartSeries::Invalid, "Choose a supported chart source tool." unless @source_tools.include?(name)
     if !index.nil? && (!index.is_a?(Integer) || index < 1)
       raise Ui::ChartSeries::Invalid, "Choose a positive source index or omit it for the last result."
     end

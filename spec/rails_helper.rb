@@ -12,18 +12,8 @@ abort("The Rails environment is running in production mode!") if Rails.env.produ
 
 require "rspec/rails"
 require "webmock/rspec"
-require "vcr"
 
 WebMock.disable_net_connect!(allow_localhost: true)
-
-VCR.configure do |c|
-  c.ignore_localhost = true # Capybara and ChromeDriver communicate with the local Rails server.
-  c.cassette_library_dir = "spec/vcr"
-  c.hook_into :webmock
-  c.configure_rspec_metadata!
-  c.filter_sensitive_data("<OPENAI_API_KEY>") { ENV.fetch("OPENAI_API_KEY", "test-key") }
-  c.default_cassette_options = { record: :new_episodes }
-end
 
 Rails.root.glob("spec/support/**/*.rb").sort_by(&:to_s).each { |f| require f }
 

@@ -15,7 +15,6 @@ class Appointment < ApplicationRecord
   validates :status, presence: true, inclusion: { in: STATUSES }
   validates :total_cents, presence: true, numericality: { greater_than_or_equal_to: 0 }
 
-  scope :upcoming, -> { where(status: %w[scheduled in_progress]).order(:scheduled_at) }
   scope :on_date,  ->(date) { where(scheduled_at: date.all_day) }
   scope :completed_between, ->(range) { completed.where(scheduled_at: range) }
 end

@@ -15,10 +15,7 @@ document.addEventListener("turbo:load", () => {
   chatRoot.render(<Chat config={config} csrfToken={csrfToken} />);
 });
 
-function unmountChat() {
+document.addEventListener("turbo:before-render", () => {
   chatRoot?.unmount();
   chatRoot = undefined;
-}
-
-document.addEventListener("turbo:before-cache", unmountChat);
-document.addEventListener("turbo:before-render", unmountChat);
+});

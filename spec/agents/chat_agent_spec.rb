@@ -30,23 +30,29 @@ RSpec.describe ChatAgent do
     expect(chat.messages.last.content).to eq("Hello")
   end
 
-  it "executes and persists valid choices, then pauses without another provider request" do
-    request = stub_gemini(gemini_response(text: "Which service?", calls: [ [ choices_name, { options: [ "Wash", "Polish" ] } ] ]))
+  it "finishes all tools in a picker round without another provider request" do
+    revenue_name = CashFlow::DailyRevenueTool.new.name
+    request = stub_gemini(gemini_response(text: "Which service?", calls: [
+      [ choices_name, { options: [ "Wash", "Polish" ] } ],
+      [ revenue_name, {} ]
+    ]))
     calls = []
 
     described_class.new.call(chat, on_tool_call: ->(call) { calls << call })
 
     expect(request).to have_been_requested.once
-    expect(calls.map(&:name)).to eq([ choices_name ])
-    expect(chat.messages.last.role).to eq("tool")
-    expect(chat.messages.last.content).to include("2 options")
-    expect(chat.messages.last.ruby_llm_parent_tool_call.result).to eq(chat.messages.last)
+    expect(calls.map(&:name)).to eq([ choices_name, revenue_name ])
+    picker, revenue = chat.messages.where(role: "tool").order(:id)
+    expect(picker.content).to include("2 options")
+    expect(picker.ruby_llm_parent_tool_call.result).to eq(picker)
+    expect(revenue.content).to include("total_brl")
 
     chat.messages.create!(role: "user", content: "Wash")
     stub_gemini(gemini_response(text: "Wash selected."))
-    described_class.new.call(chat)
-    expect(chat.messages.last.content).to eq("Wash selected.")
-    expect(chat.messages.where(role: "tool").count).to eq(1)
+    next_turn = Chat.find(chat.id)
+    described_class.new.call(next_turn)
+    expect(next_turn.messages.last.content).to eq("Wash selected.")
+    expect(next_turn.messages.where(role: "tool").count).to eq(2)
   end
 
   it "allows the model to recover from invalid choices" do

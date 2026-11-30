@@ -15,23 +15,20 @@ class Ui::SuggestChoicesTool < ApplicationTool
             description: "Show a field for another answer when valid replies can fall outside the listed options, such as suggested dates. Leave off for closed choices, such as yes/no."
   end
 
-  # `before_tool_call` fires before #execute, so Chat::ReplyStream normalizes the
-  # raw provider arguments through here before writing them to the stream.
+  # Also used when rendering a previously persisted picker.
   def self.normalize(options)
     list = Array(options).map { |option| option.to_s.strip }.reject(&:blank?).uniq
     list.size < MIN_OPTIONS ? [] : list.first(MAX_OPTIONS)
   end
 
-  # Returns a regular tool result; ChatAgent pauses after executing valid
-  # choices, so the next move is the user's.
   def execute(options:, allow_free_text: false)
     list = self.class.normalize(options)
     return { error: "Provide at least #{MIN_OPTIONS} distinct, non-empty options." } if list.empty?
 
     if allow_free_text == true
-      "Presented #{list.size} options and a free-text field to the user. Awaiting their reply."
-    else
-      "Presented #{list.size} options to the user. Awaiting their pick."
+      halt "Presented #{list.size} options and a free-text field to the user. Awaiting their reply."
     end
+
+    halt "Presented #{list.size} options to the user. Awaiting their pick."
   end
 end

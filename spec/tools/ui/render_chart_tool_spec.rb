@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Ui::RenderChartTool do
-  subject(:tool) { described_class.new(chat: chat, turn_id: turn.id, source_tools: [ source_tool ]) }
+  subject(:tool) { described_class.new(chat: chat, turn_id: turn.id) }
 
   let(:chat) { Chat.create!.with_file_store(tools: :read) }
   let(:turn) { chat.messages.create!(role: "user", content: "Draw a chart.") }
@@ -31,7 +31,7 @@ RSpec.describe Ui::RenderChartTool do
     fields = properties.dig("sources", "items", "properties")
     expect(fields.keys).to include("source_tool", "source_index", "label_key", "aggregation", "fill_dates")
     expect(properties.keys + fields.keys).not_to include("points", "file_path")
-    expect(fields.dig("fill_dates", "properties").keys).to contain_exactly("start_key", "end_key")
+    expect(fields.dig("fill_dates", "type")).to eq("boolean")
   end
 
   it "groups and orders arbitrary query rows without knowing their source" do
@@ -46,6 +46,16 @@ RSpec.describe Ui::RenderChartTool do
     expect(render_rows(rows, aggregation: "count", value_key: nil, order: "value_asc").fetch(:points)).to eq(
       [ { label: "Detail", value: 1 }, { label: "Wash", value: 2 } ]
     )
+  end
+
+  it "uses the conventional rows array, but does not guess between other candidate arrays" do
+    actual = [ { group: "Wash", price: 20 } ]
+    planned = [ { group: "Wash", price: 70 } ]
+    expect(render_rows({ rows: actual, planned: planned }).fetch(:points)).to eq([ { label: "Wash", value: 20 } ])
+    data = { actual: actual, planned: planned }
+    expect(render_rows(data)).to eq(error: "Select an array of records from the query result.")
+    expect(render_rows(data, rows_key: "planned").fetch(:points)).to eq([ { label: "Wash", value: 70 } ])
+    expect(render_rows("no records")).to eq(error: "Select an array of records from the query result.")
   end
 
   it "selects the last invocation by default and can chart an earlier invocation" do
@@ -68,11 +78,7 @@ RSpec.describe Ui::RenderChartTool do
     expect(tool.execute(**options)).to eq(error: "No matching query result in this turn. Run the query first.")
   end
 
-  it "rejects unsupported sources, invalid indexes, and invalid chart presentation" do
-    turn
-    blocked_tool = "customer_lookup--find_customer_by_phone"
-    persist_result([ { group: "Private data", price: 10 } ].to_json, call: query_call(name: blocked_tool))
-    expect(tool.execute(**options.merge(sources: [ selection.merge(source_tool: blocked_tool) ]))).to eq(error: "Choose a supported chart source tool.")
+  it "rejects invalid indexes and invalid chart presentation" do
     [ 0, "1" ].each do |index|
       expect(tool.execute(**options.merge(sources: [ selection.merge(source_index: index) ]))).to eq(error: "Choose a positive source index or omit it for the last result.")
     end
@@ -154,8 +160,7 @@ RSpec.describe Ui::RenderChartTool do
     query = { start_date: "2026-05-01", end_date: "2026-05-03", days: [
       { group: "2026-05-03", price: 2.0 }, { group: "2026-05-01", price: 2 }
     ] }
-    transform = { rows_key: "days", fill_dates: { "start_key" => "start_date", "end_key" => "end_date" },
-      annotate: true, order: "label_desc" }
+    transform = { rows_key: "days", fill_dates: true, annotate: true, order: "label_desc" }
     expect(render_rows(query, **transform)).to include(
       points: [ { label: "2026-05-03", value: 2 }, { label: "2026-05-02", value: 0 }, { label: "2026-05-01", value: 2 } ],
       total: 4, thresholds: [ { label: "Average", value: 1.33 }, { label: "Maximum", value: 2 } ],
