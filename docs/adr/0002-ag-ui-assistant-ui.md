@@ -57,22 +57,31 @@ is user input, not permission to execute an arbitrary tool or mutation.
 
 ## Inline charts
 
-`ui--render_chart` takes a query tool name and optionally a 1-based result
-number. By default it uses the latest completed result from that tool in
-the same chat turn. It reads short results directly from the tool message
-and long results (over 10,000 characters) from RubyLLM's native FileStore.
+`ui--render_chart` takes a `sources` array. Each entry names a query tool
+and optionally a 1-based result number. By default it uses the latest
+completed result from that tool in the same chat turn. Short results come
+directly from the tool message; long ones (over 10,000 characters) come from
+RubyLLM's native FileStore.
 The model sends fields and transformations, not data rows or file paths.
 
-For financial charts, the same daily sales query supplies confirmed receipts
-and payment counts. The chart explicitly fills days with no payments with
-zero and shows the average, maximum, and peak. It never fills a truncated
-query. The mock weather query uses the same renderer and leaves missing
-observations missing.
+The renderer accepts structured results from approved query tools. Each source
+selects its label and value fields independently and may aggregate repeated
+labels. Fill dates with zeros only when the query defines missing days as zero
+and the result covers the full requested period.
+
+A scatter plot takes two sources, for X and Y. Rails matches rows by their
+selected label and plots only observations present in both sources.
+
+Line charts can overlay up to six named series with the same Y unit. Rails
+aligns them on every label that appears in any source. A missing observation
+leaves a gap and appears as a dash in the tooltip; an actual zero is plotted.
+Series can use different results or different projections of the same result.
+The tooltip shows each series for the selected label.
 
 The standard AG-UI `TOOL_CALL_RESULT` carries the final chart to assistant-ui,
 which renders it with Recharts. Hover, tap, or use the arrow keys to see
-exact values. Any source can add optional horizontal `thresholds` (e.g.,
-a budget limit) or point `markers` (e.g., a campaign launch). Reloading shows
+exact values. Single-series and scatter charts can include horizontal
+`thresholds` or point `markers`. Reloading shows
 the saved chart without re-querying the source.
 
 ## Request and stream contract

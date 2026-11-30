@@ -198,6 +198,61 @@ describe("Rails assistant-ui chat with the real AG-UI runtime", () => {
     expect(screen.queryByText("private validation detail")).toBeNull();
   });
 
+  it("restores a scatter chart and reveals the paired date and values on hover", async () => {
+    measureCharts();
+    const data = { chart_type: "scatter", title: "Revenue vs. rainfall", x_value_label: "Rainfall (mm)",
+      value_label: "Revenue (BRL)", points: [
+        { label: "2026-04-25", x: 28, value: 125.5 }, { label: "2026-04-27", x: 0, value: 0 },
+      ] };
+    render(<Chat csrfToken="csrf" config={config([
+      { id: "user-1", role: "user", content: "Compare sales with rain." },
+      { id: "assistant-1", role: "assistant", toolCalls: [
+        { id: "plot", type: "function", function: { name: "ui--render_chart", arguments: "{}" } },
+      ] },
+      { id: "result-1", role: "tool", toolCallId: "plot", content: JSON.stringify(data) },
+    ])} />);
+    const chart = await screen.findByRole("figure", { name: "Revenue vs. rainfall" });
+    const plot = await within(chart).findByRole("application", { name: "Revenue vs. rainfall" });
+    expect(within(chart).getByText("Rainfall (mm)")).toBeTruthy();
+    expect(within(chart).getByText("Revenue (BRL)")).toBeTruthy();
+    const point = await waitFor(() => {
+      const mark = plot.querySelector(".recharts-scatter-symbol");
+      if (!mark) throw new Error("Chart point has not rendered");
+      return mark;
+    });
+    fireEvent.mouseEnter(point, { clientX: 200, clientY: 100 });
+    expect(await within(chart).findByText("2026-04-25")).toBeTruthy();
+    expect(within(chart).getByText("Rainfall (mm): 28")).toBeTruthy();
+    expect(within(chart).getByText("Revenue (BRL): 125.5")).toBeTruthy();
+  });
+
+  it("restores multiple named lines and distinguishes a missing value from zero in the shared tooltip", async () => {
+    measureCharts();
+    const data = { chart_type: "multi_line", title: "Illustrative sales", value_label: "BRL",
+      series: ["Guaranteed", "Promised"], points: [
+        { label: "Mon", values: [125.5, 80] }, { label: "Tue", values: [0, null] },
+        { label: "Wed", values: [200, 180] },
+      ] };
+    render(<Chat csrfToken="csrf" config={config([
+      { id: "user-1", role: "user", content: "Compare both series." },
+      { id: "assistant-1", role: "assistant", toolCalls: [
+        { id: "plot", type: "function", function: { name: "ui--render_chart", arguments: "{}" } },
+      ] },
+      { id: "result-1", role: "tool", toolCallId: "plot", content: JSON.stringify(data) },
+    ])} />);
+    const chart = await screen.findByRole("figure", { name: "Illustrative sales (BRL)" });
+    const plot = await within(chart).findByRole("application", { name: "Illustrative sales" });
+    expect(within(chart).getByRole("list").textContent).toBe("GuaranteedPromised");
+    const user = userEvent.setup();
+    await user.tab();
+    expect(document.activeElement).toBe(plot);
+    expect(await within(chart).findByText("Guaranteed: 125.5 BRL")).toBeTruthy();
+    expect(within(chart).getByText("Promised: 80 BRL")).toBeTruthy();
+    await user.keyboard("{ArrowRight}");
+    expect(await within(chart).findByText("Guaranteed: 0 BRL")).toBeTruthy();
+    expect(within(chart).getByText("Promised: —")).toBeTruthy();
+  });
+
   it("renders an AG-UI picker result and submits its button as one validated user message", async () => {
     const first = stream();
     const second = stream();

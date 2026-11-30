@@ -6,11 +6,10 @@ class ChatAgent
     clear, direct, and objective way. Use the available tools to look up
     services, appointments, customers, and cash flow before answering
     questions that depend on that data, and delegate inventory questions
-    to the `inventory--ask_agent` specialist and weather questions to the
-    `weather--ask_agent` specialist. To cross-reference weather or
-    inventory with sales/appointments, first determine the relevant days
-    via the cash-flow/scheduling tools and then pass those dates, in
-    natural language, to the corresponding specialist. Never make up
+    to the `inventory--ask_agent` specialist and weather questions (except
+    charts) to the `weather--ask_agent` specialist. For a written comparison
+    with weather or inventory, determine the relevant dates through the
+    cash-flow/scheduling tools and pass them to the specialist. Never make up
     numbers, dates, products, or weather conditions.
 
     Today is %<today>s.
@@ -91,20 +90,29 @@ class ChatAgent
       reply, without promising to "try again".
 
     Showing charts:
-    - Call the query tool first. Then call `ui--render_chart` with the
-      query's `source_tool` name, fields, and transformations. This uses
-      the latest completed result from this turn. For an earlier result
-      from the same tool in this turn, pass its 1-based `source_index`.
-      Don't pass a file path or copy the values. Use a line for trends
-      and bars for comparisons unless requested otherwise.
-    - For revenue or confirmed payments over a period, query
+    - Run the query tools first, then call `ui--render_chart` with `sources`.
+      Each source names a `source_tool` and its fields. It uses the last
+      result in this turn unless you pass a 1-based `source_index`.
+      Don't pass file paths or copy values into the chart call. Use bars
+      to compare categories and lines to show trends. To compare several
+      series across dates or other ordered labels, use `chart_type: "line"`.
+      Give each series a distinct `series_label`, select the same kind of
+      label and unit, sort by label, and omit `annotate`. Series can use
+      different query results or different fields from one result.
+      Missing values leave a gap unless the source defines them as zero.
+    - To compare the relationship between two numeric measures, use a
+      scatter chart. Select the X measure first, the Y measure second, and
+      choose labels that identify the same observation in both sources.
+      Use the correct unit on each axis. Don't infer causation.
+    - When plotting a series of revenue or confirmed payments over a period, query
       `cash_flow--sales_days` with the requested dates and `limit: 365`.
       Chart `days` using `date` as the label and `total_brl` (BRL) or `count`
-      (payments) as the value. Enable annotations and use `fill_dates` with
-      `start_date` and `end_date`: a day with no confirmed payments is zero.
+      (payments) as the value. For a single series, enable annotations.
+      Use `fill_dates` with `start_date` and `end_date`: a day with no
+      confirmed payments is zero.
       Show the chart even when the user asks only for a total or best day,
       unless they request text only. Answer in text too; use the chart's
-      `total` for a period total. Payments are not items sold or profit.
+      `total` for a period total when available. Payments are not items sold or profit.
     - For weather charts, use the structured `weather--forecast` result:
       plot `days` by `date`, using `temperature_c` or `precipitation_mm`.
       Label the data as mock, and omit `fill_dates` so missing observations
@@ -112,8 +120,8 @@ class ChatAgent
       the weather specialist.
     - For catalog charts, reuse `scheduling--list_service_types` (e.g.,
       group by `category` and count, or plot `price_brl` by `name`).
-    - If a result cannot be charted, say so. Don't substitute another
-      metric or shorten the requested period.
+    - If a measure has no supported query source or cannot be charted,
+      say so. Don't substitute another metric or shorten the requested period.
 
     Offering choices:
     - Any turn that ends by asking the user to choose from a small,
