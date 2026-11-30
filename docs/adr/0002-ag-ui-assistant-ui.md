@@ -61,7 +61,8 @@ is user input, not permission to execute an arbitrary tool or mutation.
 line chart and an inclusive date range of up to 24 days; it does not supply
 labels or numbers. Rails queries confirmed payments and builds the series in
 calendar order, filling days without payments with zero. The standard AG-UI
-`TOOL_CALL_RESULT` feeds the built-in assistant-ui `Chart`. Reloading shows the
+`TOOL_CALL_RESULT` feeds the built-in assistant-ui `Chart`. Hover, tap, or use
+the arrow keys on chart points to read their exact values. Reloading shows the
 saved series, even if payments change later.
 
 ## Request and stream contract
