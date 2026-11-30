@@ -7,8 +7,9 @@ RSpec.describe Ui::RenderChartTool do
   let(:turn) { chat.messages.create!(role: "user", content: "Draw a chart.") }
   let(:source_tool) { "scheduling--list_service_types" }
   let(:options) do
-    { chart_type: "bar", source_tool: source_tool, title: "Catalog prices", value_label: "BRL", label_key: "group", value_key: "price" }
+    { chart_type: "bar", title: "Catalog prices", value_label: "BRL", sources: [ selection ] }
   end
+  let(:selection) { { source_tool: source_tool, label_key: "group", value_key: "price" } }
 
   def query_call(conversation: chat, name: source_tool)
     message = conversation.messages.create!(role: "assistant")
@@ -22,14 +23,15 @@ RSpec.describe Ui::RenderChartTool do
   def render_rows(data, **changes)
     turn
     persist_result(data.to_json)
-    tool.execute(**options.merge(changes))
+    tool.execute(**options.merge(sources: [ selection.merge(changes.except(:order, :annotate)) ], **changes.slice(:order, :annotate)))
   end
 
   it "exposes a reference and transform, not model-supplied points" do
     properties = tool.parameters_schema.fetch("properties")
-    expect(properties.keys).to include("source_tool", "source_index", "label_key", "aggregation", "order", "fill_dates")
-    expect(properties.keys).not_to include("points", "file_path")
-    expect(properties.dig("fill_dates", "properties").keys).to contain_exactly("start_key", "end_key")
+    fields = properties.dig("sources", "items", "properties")
+    expect(fields.keys).to include("source_tool", "source_index", "label_key", "aggregation", "fill_dates")
+    expect(properties.keys + fields.keys).not_to include("points", "file_path")
+    expect(fields.dig("fill_dates", "properties").keys).to contain_exactly("start_key", "end_key")
   end
 
   it "groups and orders arbitrary query rows without knowing their source" do
@@ -54,8 +56,8 @@ RSpec.describe Ui::RenderChartTool do
     persist_result([ { group: "Wash", price: 10 } ].to_json, call: first_call)
 
     expect(tool.execute(**options).fetch(:points)).to eq([ { label: "Detail", value: 50 } ])
-    expect(tool.execute(**options, source_index: 1).fetch(:points)).to eq([ { label: "Wash", value: 10 } ])
-    expect(tool.execute(**options, source_index: 3)).to eq(error: "No matching query result in this turn. Run the query first.")
+    expect(tool.execute(**options.merge(sources: [ selection.merge(source_index: 1) ])).fetch(:points)).to eq([ { label: "Wash", value: 10 } ])
+    expect(tool.execute(**options.merge(sources: [ selection.merge(source_index: 3) ]))).to eq(error: "No matching query result in this turn. Run the query first.")
   end
 
   it "does not use a result from an earlier turn or another chat" do
@@ -70,11 +72,11 @@ RSpec.describe Ui::RenderChartTool do
     turn
     blocked_tool = "customer_lookup--find_customer_by_phone"
     persist_result([ { group: "Private data", price: 10 } ].to_json, call: query_call(name: blocked_tool))
-    expect(tool.execute(**options.merge(source_tool: blocked_tool))).to eq(error: "Choose a supported chart source tool.")
+    expect(tool.execute(**options.merge(sources: [ selection.merge(source_tool: blocked_tool) ]))).to eq(error: "Choose a supported chart source tool.")
     [ 0, "1" ].each do |index|
-      expect(tool.execute(**options, source_index: index)).to eq(error: "Choose a positive source index or omit it for the last result.")
+      expect(tool.execute(**options.merge(sources: [ selection.merge(source_index: index) ]))).to eq(error: "Choose a positive source index or omit it for the last result.")
     end
-    expect(tool.execute(**options.merge(chart_type: "pie"))).to eq(error: "Choose a bar or line chart.")
+    expect(tool.execute(**options.merge(chart_type: "pie"))).to eq(error: "Choose a bar, line, or scatter chart.")
     expect(tool.execute(**options.merge(title: ""))).to eq(error: "Choose a chart title and unit.")
   end
 
@@ -84,9 +86,30 @@ RSpec.describe Ui::RenderChartTool do
     expect(tool.execute(**options)).to eq(error: "The query result is not valid JSON.")
   end
 
+  it "rejects invalid source counts and labels that cannot be matched for a scatter plot" do
+    turn
+    scatter = options.merge(chart_type: "scatter", x_value_label: "Hours")
+    expect(tool.execute(**scatter)).to eq(error: "Use one source for a bar or line chart, or two for a scatter chart.")
+    sources = [ selection.merge(source_index: 1), selection.merge(source_index: 2) ]
+    expect(tool.execute(**scatter.merge(sources: sources, x_value_label: nil))).to eq(error: "Choose an X-axis label for the scatter chart.")
+    persist_result([ { group: "Wash", price: 10 } ].to_json)
+    expect(tool.execute(**scatter.merge(sources: sources))).to eq(error: "No matching query result in this turn. Run the query first.")
+    persist_result([ { group: "Detail", price: 20 } ].to_json)
+    expect(tool.execute(**scatter.merge(sources: sources))).to eq(error: "No matching labels between the two chart sources.")
+  end
+
+  it "does not silently trim matched scatter points past the chart limit" do
+    turn
+    rows = Array.new(Ui::ChartSeries::MAX_POINTS + 1) { |i| { group: "Day #{i}", price: i } }
+    persist_result(rows.to_json)
+    expect(tool.execute(**options.merge(chart_type: "scatter", sources: [ selection, selection ], x_value_label: "Hours")))
+      .to eq(error: "A chart needs 1 to #{Ui::ChartSeries::MAX_POINTS} points.")
+  end
+
   it "rejects invalid records and plans instead of making up or dropping points" do
     row = { group: "Wash", price: 10 }
     expect(render_rows([ row ], aggregation: "invent")).to eq(error: "Choose a supported aggregation and order.")
+    expect(render_rows([ row ], order: "invent")).to eq(error: "Choose a supported aggregation and order.")
     expect(render_rows([ row ], value_key: nil)).to eq(error: "Choose a label field and a numeric value field.")
     expect(render_rows([ row ], rows_key: "items")).to eq(error: "Select an array of records from the query result.")
     expect(render_rows([ row ], label_key: "missing")).to eq(error: "Each record needs a non-empty text label.")

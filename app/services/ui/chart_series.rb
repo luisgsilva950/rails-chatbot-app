@@ -9,8 +9,8 @@ class Ui::ChartSeries
     @data = data
   end
 
-  def call(label_key:, value_key: nil, rows_key: "rows", aggregation: "none", order: "label_asc", fill_dates: nil, annotate: false)
-    raise Invalid, "Choose a supported aggregation and order." unless AGGREGATIONS.include?(aggregation) && ORDERS.include?(order)
+  def values(label_key: nil, value_key: nil, rows_key: "rows", aggregation: "none", fill_dates: nil)
+    raise Invalid, "Choose a supported aggregation and order." unless AGGREGATIONS.include?(aggregation)
     raise Invalid, "Choose a label field and a numeric value field." if label_key.blank? || (aggregation != "count" && value_key.blank?)
 
     rows = field(@data, rows_key)
@@ -18,12 +18,26 @@ class Ui::ChartSeries
 
     values = project(rows, label_key, value_key, aggregation)
     fill_missing_dates(values, fill_dates) if fill_dates
+    values
+  end
+
+  def self.cartesian(values, order:, annotate:)
+    raise Invalid, "Choose a supported aggregation and order." unless ORDERS.include?(order)
     raise Invalid, "A chart needs 1 to #{MAX_POINTS} points." unless values.size.between?(1, MAX_POINTS)
 
     ordered = order.start_with?("value") ? values.sort_by { |label, value| [ value, label ] } : values.sort_by(&:first)
     ordered.reverse! if order.end_with?("desc")
     points = ordered.map { |label, value| { label: label, value: value } }
-    annotate ? { points: points, **statistics(ordered) } : { points: points }
+    result(points, annotate)
+  end
+
+  def self.scatter(x, y, annotate:)
+    labels = x.each_key.select { |label| y.key?(label) }.sort!
+    raise Invalid, "No matching labels between the two chart sources." if labels.empty?
+    raise Invalid, "A chart needs 1 to #{MAX_POINTS} points." if labels.size > MAX_POINTS
+
+    points = labels.map { |label| { label: label, x: x.fetch(label), value: y.fetch(label) } }
+    result(points, annotate)
   end
 
   private
@@ -76,20 +90,8 @@ class Ui::ChartSeries
     raise Invalid, "Zero filling requires YYYY-MM-DD labels and date fields."
   end
 
-  def statistics(ordered)
-    total = ordered.sum(&:last)
-    _, maximum = ordered.max_by(&:last)
-    markers = []
-    unless ordered.all? { |_, value| value.zero? }
-      peaks = ordered.each_index.select { |index| ordered[index].last == maximum }
-      first = peaks.min_by { |index| ordered[index].first }
-      label = peaks.size > 1 ? "Peak (#{peaks.size} tied)" : "Peak"
-      markers << { label: label, point_index: first }
-    end
-    {
-      total: total.round(2),
-      thresholds: [ { label: "Average", value: total.fdiv(ordered.size).round(2) }, { label: "Maximum", value: maximum } ],
-      markers: markers
-    }
+  def self.result(points, annotate)
+    annotate ? { points: points, **Ui::ChartStatistics.call(points) } : { points: points }
   end
+  private_class_method :result
 end

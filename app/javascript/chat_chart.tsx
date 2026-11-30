@@ -2,19 +2,26 @@ import type { ToolCallMessagePartProps } from "@assistant-ui/react";
 import { useId } from "react";
 import {
   Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine,
-  ResponsiveContainer, Tooltip, XAxis, YAxis,
+  ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { z } from "zod";
 import { useLabels } from "./chat_labels";
 
-const chartResult = z.object({
-  chart_type: z.enum(["bar", "line"]),
+const chartBase = z.object({
   title: z.string().min(1),
   value_label: z.string().min(1),
-  points: z.array(z.object({ label: z.string().min(1), value: z.number() })).min(1).max(365),
   thresholds: z.array(z.object({ label: z.string().min(1), value: z.number() })).default([]),
   markers: z.array(z.object({ label: z.string().min(1), point_index: z.int().nonnegative() })).default([]),
-}).refine(({ points, markers }) => markers.every(({ point_index }) => point_index < points.length));
+});
+const chartPoint = z.object({ label: z.string().min(1), value: z.number() });
+const chartResult = z.discriminatedUnion("chart_type", [
+  chartBase.extend({ chart_type: z.enum(["bar", "line"]), points: z.array(chartPoint).min(1).max(365) }),
+  chartBase.extend({
+    chart_type: z.literal("scatter"),
+    x_value_label: z.string().min(1),
+    points: z.array(chartPoint.extend({ x: z.number() })).min(1).max(365),
+  }),
+]).refine(({ points, markers }) => markers.every(({ point_index }) => point_index < points.length));
 type ChartData = z.infer<typeof chartResult>;
 
 export function ChartToolResult({ result, isError }: ToolCallMessagePartProps) {
@@ -24,10 +31,10 @@ export function ChartToolResult({ result, isError }: ToolCallMessagePartProps) {
   const chart = chartResult.safeParse(result);
   if (isError || !chart.success) return <p className="tool-status">{labels.toolError}</p>;
 
-  return <Chart data={chart.data} />;
+  return chart.data.chart_type === "scatter" ? <ComparisonChart data={chart.data} /> : <Chart data={chart.data} />;
 }
 
-function Chart({ data }: { data: ChartData }) {
+function Chart({ data }: { data: Exclude<ChartData, { chart_type: "scatter" }> }) {
   const caption = useId();
   const labels = useLabels();
   const { chart_type: type, title, value_label: unit, points, thresholds, markers } = data;
@@ -91,22 +98,79 @@ function Chart({ data }: { data: ChartData }) {
           </ChartComponent>
         </ResponsiveContainer>
       </div>
-      {(thresholds.length > 0 || markers.length > 0) && (
-        <ul className="chat-chart__annotations">
-          {thresholds.map(({ label, value }, index) => (
-            <li key={index}>
-              <span className="chat-chart__threshold" data-dotted={thresholdValues.indexOf(value) % 2 === 1 || undefined} aria-hidden="true" />
-              {label}: <strong>{value} {unit}</strong>
-            </li>
-          ))}
-          {markers.map(({ point_index: index, label }, i) => (
-            <li key={i}>
-              <span className="chat-chart__marker" aria-hidden="true" />
-              {label}: <strong>{points[index]!.label}</strong>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ChartAnnotations data={data} thresholdValues={thresholdValues} />
     </figure>
+  );
+}
+
+function ComparisonChart({ data }: { data: Extract<ChartData, { chart_type: "scatter" }> }) {
+  const caption = useId();
+  const labels = useLabels();
+  const { title, points, x_value_label: xLabel, value_label: yLabel, thresholds, markers } = data;
+  const thresholdValues = [...new Set(thresholds.map(({ value }) => value))];
+  const axisText = { fill: "var(--muted)", fontSize: 11 };
+
+  return (
+    <figure className="chat-chart" aria-labelledby={caption}>
+      <figcaption id={caption}><strong>{title}</strong></figcaption>
+      <div className="chat-chart__plot">
+        <ResponsiveContainer width="100%" height="100%">
+          <ScatterChart title={title} desc={labels.chartPoints} margin={{ top: 12, right: 16, bottom: 4, left: 0 }}>
+            <CartesianGrid stroke="var(--border)" />
+            <XAxis type="number" dataKey="x" height={40} tick={axisText} tickLine={false} minTickGap={16}
+              domain={["auto", "auto"]} padding={{ left: 8, right: 8 }}
+              label={{ ...axisText, value: xLabel, position: "insideBottom", offset: 0 }} />
+            <YAxis type="number" dataKey="value" width={76} tick={axisText} tickLine={false}
+              domain={["auto", "auto"]} padding={{ top: 8, bottom: 8 }}
+              label={{ ...axisText, value: yLabel, position: "insideLeft", angle: -90 }} />
+            <Tooltip isAnimationActive={false} content={({ active, activeIndex, accessibilityLayer }) => {
+              if (!active || activeIndex === undefined) return null;
+              const index = Number(activeIndex);
+              const point = points[index];
+              if (!point) return null;
+              return (
+                <div className="chat-chart__tooltip" role={accessibilityLayer ? "status" : undefined}>
+                  <strong>{point.label}</strong>
+                  <div>{xLabel}: {point.x}</div>
+                  <div>{yLabel}: {point.value}</div>
+                  {markers.filter(({ point_index }) => point_index === index).map(({ label }, i) => <div key={i}>{label}</div>)}
+                </div>
+              );
+            }} />
+            <Scatter data={points} fill="var(--primary)" isAnimationActive={false} />
+            {thresholdValues.map((value, index) => (
+              <ReferenceLine key={value} y={value} stroke="var(--muted)" strokeWidth={1.5}
+                strokeDasharray={index % 2 === 0 ? "6 3" : "2 3"} pointerEvents="none" zIndex={500} />
+            ))}
+            {markers.map(({ point_index }, index) => (
+              <ReferenceDot key={index} x={points[point_index]!.x} y={points[point_index]!.value} r={5}
+                fill="var(--fg)" stroke="var(--surface)" strokeWidth={2} pointerEvents="none" zIndex={600} />
+            ))}
+          </ScatterChart>
+        </ResponsiveContainer>
+      </div>
+      <ChartAnnotations data={data} thresholdValues={thresholdValues} />
+    </figure>
+  );
+}
+
+function ChartAnnotations({ data, thresholdValues }: { data: ChartData; thresholdValues: number[] }) {
+  const { thresholds, markers, points } = data;
+  if (thresholds.length === 0 && markers.length === 0) return null;
+  return (
+    <ul className="chat-chart__annotations">
+      {thresholds.map(({ label, value }, index) => (
+        <li key={index}>
+          <span className="chat-chart__threshold" data-dotted={thresholdValues.indexOf(value) % 2 === 1 || undefined} aria-hidden="true" />
+          {label}: <strong>{data.chart_type === "scatter" ? `${data.value_label}: ${value}` : `${value} ${data.value_label}`}</strong>
+        </li>
+      ))}
+      {markers.map(({ point_index: index, label }, i) => (
+        <li key={i}>
+          <span className="chat-chart__marker" aria-hidden="true" />
+          {label}: <strong>{points[index]!.label}</strong>
+        </li>
+      ))}
+    </ul>
   );
 }

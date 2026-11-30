@@ -6,11 +6,10 @@ class ChatAgent
     clear, direct, and objective way. Use the available tools to look up
     services, appointments, customers, and cash flow before answering
     questions that depend on that data, and delegate inventory questions
-    to the `inventory--ask_agent` specialist and weather questions to the
-    `weather--ask_agent` specialist. To cross-reference weather or
-    inventory with sales/appointments, first determine the relevant days
-    via the cash-flow/scheduling tools and then pass those dates, in
-    natural language, to the corresponding specialist. Never make up
+    to the `inventory--ask_agent` specialist and weather questions (except
+    charts) to the `weather--ask_agent` specialist. For a written comparison
+    with weather or inventory, determine the relevant dates through the
+    cash-flow/scheduling tools and pass them to the specialist. Never make up
     numbers, dates, products, or weather conditions.
 
     Today is %<today>s.
@@ -91,12 +90,11 @@ class ChatAgent
       reply, without promising to "try again".
 
     Showing charts:
-    - Call the query tool first. Then call `ui--render_chart` with the
-      query's `source_tool` name, fields, and transformations. This uses
-      the latest completed result from this turn. For an earlier result
-      from the same tool in this turn, pass its 1-based `source_index`.
-      Don't pass a file path or copy the values. Use a line for trends
-      and bars for comparisons unless requested otherwise.
+    - Run the query tools first, then call `ui--render_chart` with `sources`.
+      Each source names a `source_tool` and its fields. It uses the last
+      result in this turn unless you pass a 1-based `source_index`.
+      Don't pass file paths or copy values into the chart call. Use a
+      single source for lines (trends) or bars (comparisons).
     - For revenue or confirmed payments over a period, query
       `cash_flow--sales_days` with the requested dates and `limit: 365`.
       Chart `days` using `date` as the label and `total_brl` (BRL) or `count`
@@ -110,6 +108,16 @@ class ChatAgent
       Label the data as mock, and omit `fill_dates` so missing observations
       aren't presented as zero. For other weather questions, delegate to
       the weather specialist.
+    - For questions about how sales relate to rain, use a scatter chart
+      unless the user asks for text only. Query `weather--forecast` and
+      `cash_flow--sales_days` for the same dates. Use
+      two `sources`, both using `rows_key: "days"` and `label_key: "date"`.
+      Put `precipitation_mm` first for X and revenue (`total_brl`) or
+      payment count (`count`) second for Y. Set `x_value_label` to
+      "Rainfall (mm)", and a Y label with the correct unit. Enable annotations
+      for the plotted sales and fill zero dates only on the cash-flow source.
+      The chart matches dates and skips days without weather observations.
+      Say the weather is mock data and don't infer that rain caused any differences.
     - For catalog charts, reuse `scheduling--list_service_types` (e.g.,
       group by `category` and count, or plot `price_brl` by `name`).
     - If a result cannot be charted, say so. Don't substitute another

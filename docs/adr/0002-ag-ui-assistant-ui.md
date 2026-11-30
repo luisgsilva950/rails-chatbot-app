@@ -57,10 +57,11 @@ is user input, not permission to execute an arbitrary tool or mutation.
 
 ## Inline charts
 
-`ui--render_chart` takes a query tool name and optionally a 1-based result
-number. By default it uses the latest completed result from that tool in
-the same chat turn. It reads short results directly from the tool message
-and long results (over 10,000 characters) from RubyLLM's native FileStore.
+`ui--render_chart` takes a `sources` array. Each entry names a query tool
+and optionally a 1-based result number. By default it uses the latest
+completed result from that tool in the same chat turn. Short results come
+directly from the tool message; long ones (over 10,000 characters) come from
+RubyLLM's native FileStore.
 The model sends fields and transformations, not data rows or file paths.
 
 For financial charts, the same daily sales query supplies confirmed receipts
@@ -68,6 +69,13 @@ and payment counts. The chart explicitly fills days with no payments with
 zero and shows the average, maximum, and peak. It never fills a truncated
 query. The mock weather query uses the same renderer and leaves missing
 observations missing.
+
+A scatter plot takes two sources, for X and Y. Rails matches rows by their
+selected label, which need not be a date. For sales versus rainfall, each
+point pairs a weather observation in mm with confirmed amounts in BRL or
+payment counts for the same date. A confirmed zero-sales day is plotted at
+zero; a day without a mock weather observation is omitted. The plot shows
+an association, not causation.
 
 The standard AG-UI `TOOL_CALL_RESULT` carries the final chart to assistant-ui,
 which renders it with Recharts. Hover, tap, or use the arrow keys to see

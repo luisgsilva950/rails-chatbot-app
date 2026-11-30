@@ -81,11 +81,12 @@ RSpec.describe "AG-UI runs", type: :request do
   it "streams a chart built from confirmed payments and reloads the saved series" do
     payment = create(:payment, paid_at: Time.zone.local(2026, 5, 5, 12), amount_cents: 12_550)
     args = { start_date: "2026-05-04", end_date: "2026-05-05", limit: 365 }
-    chart_args = { chart_type: "line", title: "Daily revenue", value_label: "BRL", rows_key: "days", label_key: "date",
-      value_key: "total_brl", annotate: true, fill_dates: { start_key: "start_date", end_key: "end_date" } }
+    chart_args = { chart_type: "line", title: "Daily revenue", value_label: "BRL", annotate: true,
+      sources: [ { source_tool: "cash_flow--sales_days", rows_key: "days", label_key: "date",
+        value_key: "total_brl", fill_dates: { start_key: "start_date", end_key: "end_date" } } ] }
     provider = stub_gemini(
       gemini_response(calls: [ [ "cash_flow--sales_days", args ] ]),
-      render_chart_response("cash_flow--sales_days", chart_args),
+      render_chart_response(chart_args),
       gemini_response(text: "Revenue rose on Tuesday."),
       stream: true
     )
@@ -100,7 +101,7 @@ RSpec.describe "AG-UI runs", type: :request do
     start = events.find { |event| event["toolCallName"] == "ui--render_chart" }
     result = events.find { |event| event["type"] == "TOOL_CALL_RESULT" && event["toolCallId"] == start.fetch("toolCallId") }
     render_args = events.find { |event| event["type"] == "TOOL_CALL_ARGS" && event["toolCallId"] == start.fetch("toolCallId") }
-    expect(JSON.parse(render_args.fetch("delta"))).to eq(chart_args.deep_stringify_keys.merge("source_tool" => "cash_flow--sales_days"))
+    expect(JSON.parse(render_args.fetch("delta"))).to eq(chart_args.deep_stringify_keys)
     expect(chat.messages.find(source_result.fetch("messageId").delete_prefix("message-")).spilled_path).to be_nil
     expect(chat.ruby_llm_chat_files).to be_empty
     expect(JSON.parse(result.fetch("content"))).to eq(
@@ -122,8 +123,8 @@ RSpec.describe "AG-UI runs", type: :request do
   it "streams a weather chart through the same renderer without model-supplied points" do
     stub_gemini(
       gemini_response(calls: [ [ "weather--forecast", { start_date: "2026-04-24", end_date: "2026-04-27" } ] ]),
-      render_chart_response("weather--forecast", { chart_type: "bar", title: "Daily precipitation (mock data)",
-        value_label: "mm", rows_key: "days", label_key: "date", value_key: "precipitation_mm" }),
+      render_chart_response(chart_type: "bar", title: "Daily precipitation (mock data)", value_label: "mm",
+        sources: [ { source_tool: "weather--forecast", rows_key: "days", label_key: "date", value_key: "precipitation_mm" } ]),
       gemini_response(text: "These are mock observations."),
       stream: true
     )
@@ -139,16 +140,51 @@ RSpec.describe "AG-UI runs", type: :request do
     )
   end
 
+  it "joins rainfall with confirmed revenue by date and keeps both source results private" do
+    create(:payment, paid_at: Time.zone.local(2026, 4, 25, 12), amount_cents: 12_550)
+    create(:payment, paid_at: Time.zone.local(2026, 4, 26, 12), amount_cents: 99_999)
+    create(:payment, paid_at: Time.zone.local(2026, 4, 27, 12), amount_cents: 90_000, status: "pending")
+    dates = { start_date: "2026-04-24", end_date: "2026-04-27" }
+    stub_gemini(
+      gemini_response(calls: [ [ "weather--forecast", dates ] ]),
+      gemini_response(calls: [ [ "cash_flow--sales_days", dates.merge(limit: 365) ] ]),
+      render_chart_response(chart_type: "scatter", title: "Revenue vs. rainfall (mock weather)", x_value_label: "Rainfall (mm)",
+        value_label: "Revenue (BRL)", annotate: true, sources: [
+          { source_tool: "weather--forecast", rows_key: "days", label_key: "date", value_key: "precipitation_mm" },
+          { source_tool: "cash_flow--sales_days", rows_key: "days", label_key: "date", value_key: "total_brl",
+            fill_dates: { start_key: "start_date", end_key: "end_date" } }
+        ]),
+      gemini_response(text: "The plot compares observed dates, not causation."),
+      stream: true
+    )
+
+    post_run(ag_ui_input(chat, content: "How did rainfall relate to sales from April 24 to 27?"))
+
+    results = ag_ui_events(response.body).select { |event| event["type"] == "TOOL_CALL_RESULT" }
+    expect(results.first(2).pluck("content")).to eq([ Chat::AgUiHistory::TOOL_COMPLETION ] * 2)
+    expect(JSON.parse(results.fetch(2).fetch("content"))).to include(
+      "chart_type" => "scatter", "x_value_label" => "Rainfall (mm)", "value_label" => "Revenue (BRL)",
+      "points" => [
+        { "label" => "2026-04-25", "x" => 28, "value" => 125.5 },
+        { "label" => "2026-04-27", "x" => 0, "value" => 0 }
+      ],
+      "total" => 125.5, "markers" => [ { "label" => "Peak", "point_index" => 0 } ]
+    )
+    expect(Chat::AgUiHistory.new.call(chat)).to include(
+      a_hash_including("toolCallId" => results.last.fetch("toolCallId"), "content" => results.last.fetch("content"))
+    )
+  end
+
   it "charts the full spilled catalog by category without leaking unselected fields" do
     create(:service_type, name: "A long private name #{'x' * 12_000}", category: "wash")
     create(:service_type, name: "Wash two", category: "wash")
     create(:service_type, name: "Protection one", category: "protection")
     source_tool = "scheduling--list_service_types"
-    chart_args = { chart_type: "bar", title: "Services by category", value_label: "services",
-      label_key: "category", aggregation: "count", order: "value_desc" }
+    chart_args = { chart_type: "bar", title: "Services by category", value_label: "services", order: "value_desc",
+      sources: [ { source_tool: source_tool, label_key: "category", aggregation: "count" } ] }
     stub_gemini(
       gemini_response(calls: [ [ source_tool, {} ] ]),
-      render_chart_response(source_tool, chart_args),
+      render_chart_response(chart_args),
       gemini_response(text: "Wash has the most services."),
       stream: true
     )
@@ -168,7 +204,7 @@ RSpec.describe "AG-UI runs", type: :request do
     chat.with_file_store(tools: :read).file_store.delete(source.spilled_path)
     turn_id = chat.messages.where(role: "user").pick(:id)
     tool = Ui::RenderChartTool.new(chat: chat, turn_id: turn_id, source_tools: [ source_tool ])
-    expect(tool.execute(**chart_args, source_tool: source_tool)).to eq(error: "Chart data file not found. Run the query again.")
+    expect(tool.execute(**chart_args)).to eq(error: "Chart data file not found. Run the query again.")
     expect(Chat::AgUiHistory.new.call(chat)).to include(
       a_hash_including("toolCallId" => start.fetch("toolCallId"), "content" => result.fetch("content"))
     )
@@ -176,11 +212,12 @@ RSpec.describe "AG-UI runs", type: :request do
 
   it "keeps a full-size chart inline even when the query result is small" do
     args = { start_date: "2026-01-01", end_date: "2026-12-31", limit: 365 }
-    chart_args = { chart_type: "line", title: "Daily revenue", value_label: "BRL", rows_key: "days", label_key: "date",
-      value_key: "total_brl", fill_dates: { start_key: "start_date", end_key: "end_date" } }
+    chart_args = { chart_type: "line", title: "Daily revenue", value_label: "BRL",
+      sources: [ { source_tool: "cash_flow--sales_days", rows_key: "days", label_key: "date",
+        value_key: "total_brl", fill_dates: { start_key: "start_date", end_key: "end_date" } } ] }
     stub_gemini(
       gemini_response(calls: [ [ "cash_flow--sales_days", args ] ]),
-      render_chart_response("cash_flow--sales_days", chart_args),
+      render_chart_response(chart_args),
       gemini_response(text: "No confirmed payments."),
       stream: true
     )
@@ -199,8 +236,8 @@ RSpec.describe "AG-UI runs", type: :request do
     )
   end
 
-  def render_chart_response(source, chart_args)
-    gemini_response(calls: [ [ "ui--render_chart", chart_args.merge(source_tool: source) ] ])
+  def render_chart_response(chart_args)
+    gemini_response(calls: [ [ "ui--render_chart", chart_args ] ])
   end
 
   it "streams the normalized picker in a standard tool result and restores it from history" do
