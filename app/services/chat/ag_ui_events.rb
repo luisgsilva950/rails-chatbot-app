@@ -47,9 +47,11 @@ class Chat::AgUiEvents
     return unless message.role == :tool
 
     record = @chat.messages.order(:id).last
+    parent_call = record.ruby_llm_parent_tool_call
+    picker = parent_call if parent_call.name == Chat::ReplyStream::CHOICES_TOOL
+    content = Chat::AgUiHistory.tool_content(record, picker: picker)
     call(Events::ToolCallResultEvent.new(message_id: Chat::AgUiHistory.id(record),
-      tool_call_id: message.tool_call_id, content: record.content.to_s))
-    choices(record.ruby_llm_parent_tool_call.to_llm)
+      tool_call_id: message.tool_call_id, content: content))
   end
 
   def end_text
@@ -68,14 +70,5 @@ class Chat::AgUiEvents
   def start_text
     @message_id = Chat::AgUiHistory.id(@chat.messages.order(:id).last)
     call(Events::TextMessageStartEvent.new(message_id: @message_id))
-  end
-
-  def choices(tool_call)
-    return unless tool_call.name == Chat::ReplyStream::CHOICES_TOOL
-    return if Ui::SuggestChoicesTool.normalize(tool_call.arguments.with_indifferent_access[:options]).empty?
-
-    activity = Ui::A2uiChoices.activity(tool_call)
-    call(Events::ActivitySnapshotEvent.new(message_id: activity.fetch(:id), activity_type: activity.fetch(:activity_type),
-      content: AgUiProtocol::Util::Opaque.new(activity.fetch(:content))))
   end
 end

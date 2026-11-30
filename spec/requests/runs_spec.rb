@@ -13,12 +13,11 @@ RSpec.describe "AG-UI runs", type: :request do
       [ Chat::ReplyStream::CHOICES_TOOL, { options: [ " Wash ", "Polish", "Wash" ], **settings } ]
     ]), stream: true)
     post_run
-    ag_ui_events(response.body).find { |event| event["type"] == "ACTIVITY_SNAPSHOT" }
+    ag_ui_events(response.body).find { |event| event["type"] == "TOOL_CALL_RESULT" }
   end
 
-  def action_for(activity)
-    { name: "select_choice", surfaceId: activity.fetch("content").fetch("a2ui_operations").first.fetch("createSurface").fetch("surfaceId"),
-      sourceComponentId: "choice-0", timestamp: "2026-11-28T12:00:00Z", context: { content: "Wash" } }
+  def choice_input(call_id, **attributes)
+    ag_ui_input(chat, **attributes).merge(forwardedProps: { runConfig: { choiceToolCallId: call_id } })
   end
 
   it "streams the SDK wire lifecycle and persists stable user/assistant identities" do
@@ -70,42 +69,29 @@ RSpec.describe "AG-UI runs", type: :request do
     expect(provider).to have_been_requested.twice
   end
 
-  it "streams complete tool lifecycles and native A2UI operations after successful execution" do
-    activity = present_choices
+  it "streams the normalized picker in a standard tool result and restores it from history" do
+    present_choices
     events = ag_ui_events(response.body)
     expect(events.map { |event| event.fetch("type") }).to eq(%w[
       RUN_STARTED MESSAGES_SNAPSHOT TEXT_MESSAGE_START TEXT_MESSAGE_CONTENT TEXT_MESSAGE_END
-      TOOL_CALL_START TOOL_CALL_ARGS TOOL_CALL_END TOOL_CALL_RESULT ACTIVITY_SNAPSHOT MESSAGES_SNAPSHOT RUN_FINISHED
+      TOOL_CALL_START TOOL_CALL_ARGS TOOL_CALL_END TOOL_CALL_RESULT MESSAGES_SNAPSHOT RUN_FINISHED
     ])
     start, args, finish, result = events[5..8]
     expect(start.fetch("toolCallName")).to eq(Chat::ReplyStream::CHOICES_TOOL)
     expect([ args, finish, result ].map { |event| event.fetch("toolCallId") }).to all(eq(start.fetch("toolCallId")))
     expect(JSON.parse(args.fetch("delta"))).to eq("options" => [ " Wash ", "Polish", "Wash" ])
-    expect(result.fetch("content")).to include("2 options")
-    expect(activity.fetch("activityType")).to eq("a2ui-surface")
-    creation, update = activity.fetch("content").fetch("a2ui_operations")
-    expect(creation).to include("version" => "v0.9.1")
-    expect(creation.fetch("createSurface")).to include("surfaceId" => "choices-#{start.fetch('toolCallId')}", "catalogId" => Ui::A2uiChoices::CATALOG)
-    components = update.fetch("updateComponents").fetch("components").index_by { |component| component.fetch("id") }
-    expect(components.fetch("root")).to include("component" => "Row", "children" => [ "choice-0", "choice-1" ])
-    expect(components.fetch("choice-0")).to include("component" => "Button", "child" => "label-0",
-      "action" => { "event" => { "name" => "select_choice", "context" => { "content" => "Wash" } } })
-    expect(components.fetch("label-0")).to include("component" => "Text", "text" => "Wash")
-    expect(Chat::AgUiHistory.new.call(chat).last).to include("id" => activity.fetch("messageId"), "role" => "activity", "content" => activity.fetch("content"))
+    expect(JSON.parse(result.fetch("content"))).to eq("options" => [ "Wash", "Polish" ], "allow_free_text" => false)
+    expect(Chat::AgUiHistory.new.call(chat).last).to include(
+      "id" => result.fetch("messageId"), "role" => "tool", "content" => result.fetch("content")
+    )
     expect(chat.messages.last.role).to eq("tool")
     expect(a_request(:post, %r{generativelanguage.googleapis.com})).to have_been_made.once
   end
 
   it "streams and restores an opt-in text field, then clears it after a normal user reply" do
-    activity = present_choices(allow_free_text: true)
-    result = ag_ui_events(response.body).find { |event| event["type"] == "TOOL_CALL_RESULT" }
-    expect(result.fetch("content")).to include("free-text field")
-    update = activity.fetch("content").fetch("a2ui_operations").last.fetch("updateComponents")
-    components = update.fetch("components").index_by { |component| component.fetch("id") }
-    expect(components.fetch("free-text")).to include("component" => "TextField", "value" => { "path" => "/freeText" })
-    expect(components.fetch("free-text-send").fetch("action"))
-      .to eq("event" => { "name" => "submit_free_text", "context" => { "content" => { "path" => "/freeText" } } })
-    expect(Chat::AgUiHistory.new.call(chat).last).to include("role" => "activity", "content" => activity.fetch("content"))
+    result = present_choices(allow_free_text: true)
+    expect(JSON.parse(result.fetch("content"))).to eq("options" => [ "Wash", "Polish" ], "allow_free_text" => true)
+    expect(Chat::AgUiHistory.new.call(chat).last).to include("role" => "tool", "content" => result.fetch("content"))
 
     stub_gemini(gemini_response(text: "I can check Saturday."), stream: true)
     post_run(ag_ui_input(chat, id: "free-text-client", content: "Saturday morning", run_id: "free-text-run"))
@@ -113,34 +99,34 @@ RSpec.describe "AG-UI runs", type: :request do
     expect(response).to have_http_status(:ok)
     expect(chat.messages.where(role: "user").order(:id).pluck(:client_message_id, :content).last)
       .to eq([ "free-text-client", "Saturday morning" ])
-    expect(Chat::AgUiHistory.new.call(chat).none? { |message| message["role"] == "activity" }).to be(true)
+    saved = Chat::AgUiHistory.new.call(chat).find { |message| message["id"] == result.fetch("messageId") }
+    expect(saved.fetch("content")).not_to eq(result.fetch("content"))
   end
 
-  it "persists a native button action exactly once and removes its answered surface" do
-    action = action_for(present_choices)
+  it "persists a button selection as a normal user message and closes the picker" do
+    result = present_choices
     stub_gemini(gemini_response(text: "Wash selected."), stream: true)
-    payload = ag_ui_input(chat, content: "Conflicting text", run_id: "selection-1")
-    payload[:forwardedProps] = { a2uiAction: { userAction: action } }
+    payload = choice_input(result.fetch("toolCallId"), content: "Wash", id: "clicked-reply", run_id: "selection-1")
 
     post_run(payload)
 
     expect(response).to have_http_status(:ok)
     expect(chat.messages.where(role: "user").pluck(:content)).to eq([ "Hi", "Wash" ])
     snapshot = ag_ui_events(response.body)[1].fetch("messages")
-    expect(snapshot.last).to include("role" => "user", "content" => "Wash", "id" => "choice:selection-1")
-    expect(snapshot.none? { |message| message["role"] == "activity" }).to be(true)
+    expect(snapshot.last).to include("role" => "user", "content" => "Wash", "id" => "clicked-reply")
+    expect(snapshot.find { |message| message["id"] == result.fetch("messageId") }.fetch("content")).not_to eq(result.fetch("content"))
     expect(chat.messages.last.content).to eq("Wash selected.")
     post_run(payload.merge(runId: "selection-2"))
     expect(response).to have_http_status(:conflict)
     expect(chat.messages.where(role: "user").pluck(:content)).to eq([ "Hi", "Wash" ])
   end
 
-  it "rejects foreign, stale and altered button actions without executing a provider" do
-    action = action_for(present_choices)
-    invalid = [ action.merge(surfaceId: "foreign"), action.merge(sourceComponentId: "choice-8"), action.merge(context: { content: "Injected choice" }) ]
-    invalid.each do |selection|
-      payload = ag_ui_input(chat)
-      payload[:forwardedProps] = { a2uiAction: { userAction: selection } }
+  it "rejects an earlier picker ID or altered button text without executing a provider" do
+    result = present_choices
+    [
+      choice_input("another-call", content: "Wash"),
+      choice_input(result.fetch("toolCallId"), content: "Injected choice")
+    ].each do |payload|
       expect { post_run(payload) }.not_to change(chat.messages, :count)
       expect(response).to have_http_status(:conflict)
     end
@@ -190,11 +176,12 @@ RSpec.describe "AG-UI runs", type: :request do
     end
   end
 
-  it "rejects reserved server IDs and malformed native actions" do
+  it "rejects reserved server IDs and malformed picker metadata" do
     post_run(ag_ui_input(chat, id: "message-1"))
     expect(response).to have_http_status(:conflict)
-    payload = ag_ui_input(chat)
-    payload[:forwardedProps] = { a2uiAction: { userAction: {} } }
+    post_run(ag_ui_input(chat).merge(forwardedProps: { runConfig: [] }))
+    expect(response).to have_http_status(:bad_request)
+    payload = choice_input(nil, content: "Wash")
     post_run(payload)
     expect(response).to have_http_status(:bad_request)
     expect(chat.messages).to be_empty
@@ -223,11 +210,10 @@ RSpec.describe "AG-UI runs", type: :request do
     expect(response).to have_http_status(:ok)
   end
 
-  it "retains the database uniqueness guard when an action identity collides" do
-    chat.messages.create!(role: "user", content: "Earlier", client_message_id: "choice:selection-1")
-    action = action_for(present_choices)
-    payload = ag_ui_input(chat, run_id: "selection-1")
-    payload[:forwardedProps] = { a2uiAction: { userAction: action } }
+  it "rejects a button reply whose client message ID already exists" do
+    chat.messages.create!(role: "user", content: "Earlier", client_message_id: "clicked-reply")
+    result = present_choices
+    payload = choice_input(result.fetch("toolCallId"), content: "Wash", id: "clicked-reply")
     expect { post_run(payload) }.not_to change(chat.messages, :count)
     expect(response).to have_http_status(:conflict)
   end

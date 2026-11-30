@@ -4,9 +4,8 @@ class Chat::AgUiHistory
   Types = AgUiProtocol::Core::Types
 
   def call(chat, serialized: true)
-    messages = chat.messages.order(:id).filter_map { |message| convert(message) }
-    choices = Ui::A2uiChoices.current(chat)
-    messages << Types::ActivityMessage.new(**Ui::A2uiChoices.activity(choices)) if choices
+    pending_picker_id = Ui::ChoicePicker.current(chat)&.id
+    messages = chat.messages.order(:id).filter_map { |message| convert(message, pending_picker_id) }
     serialized ? messages.map(&:as_json) : messages
   end
 
@@ -14,13 +13,18 @@ class Chat::AgUiHistory
     message.client_message_id || "message-#{message.id}"
   end
 
+  def self.tool_content(message, picker:)
+    payload = Ui::ChoicePicker.payload(picker) if picker
+    payload ? payload.to_json : message.content.to_s
+  end
+
   private
 
-  def convert(message)
+  def convert(message, pending_picker_id)
     case message.role
     when "user" then Types::UserMessage.new(id: self.class.id(message), content: message.content)
     when "assistant" then assistant(message)
-    when "tool" then tool_result(message)
+    when "tool" then tool_result(message, pending_picker_id)
     end
   end
 
@@ -36,10 +40,11 @@ class Chat::AgUiHistory
     Types::ToolCall.new(id: call.id, function: function)
   end
 
-  def tool_result(message)
+  def tool_result(message, pending_picker_id)
     call = message.ruby_llm_parent_tool_call
     return unless call
 
-    Types::ToolMessage.new(id: self.class.id(message), content: message.content.to_s, tool_call_id: call.tool_call_id)
+    picker = call if call.id == pending_picker_id
+    Types::ToolMessage.new(id: self.class.id(message), content: self.class.tool_content(message, picker: picker), tool_call_id: call.tool_call_id)
   end
 end

@@ -9,6 +9,8 @@ const labels: ChatConfig["labels"] = {
   sending: "Sending…",
   typing: "Assistant is typing…",
   choices: "Suggested replies",
+  choicePlaceholder: "Or type another answer…",
+  choiceSend: "Send reply",
   error: "Could not send the message. Please try again.",
   invalidRequest: "This message could not be sent. Reload the conversation and try again.",
   stale: "This conversation has changed or is still replying. Reload it before sending again.",
@@ -46,37 +48,15 @@ const textEvents = (text: string, messageId = "message-2") => [
   { type: "TEXT_MESSAGE_END", messageId },
 ];
 
-function choices(label = "Ruby", allowFreeText = false) {
-  const freeText = [
-    { id: "root", component: "Column", children: ["options", "free-text-row"] },
-    { id: "free-text-row", component: "Row", children: ["free-text", "free-text-send"] },
-    { id: "free-text", component: "TextField", label: "Or type another answer…", value: { path: "/freeText" } },
-    { id: "free-text-send", component: "Button", child: "free-text-send-label",
-      action: { event: { name: "submit_free_text", context: { content: { path: "/freeText" } } } } },
-    { id: "free-text-send-label", component: "Text", text: "Send reply" },
+function choiceHistory(label = "Ruby", allowFreeText = false, question = "Which language?", pending = true): ChatConfig["messages"] {
+  const payload = { options: [label, "Other"], allow_free_text: allowFreeText };
+  return [
+    { id: "message-2", role: "assistant", content: question, toolCalls: [
+      { id: "choice-call", type: "function", function: { name: "ui--suggest_choices", arguments: JSON.stringify(payload) } },
+    ] },
+    { id: "choice-result", role: "tool", toolCallId: "choice-call",
+      content: pending ? JSON.stringify(payload) : "Presented 2 options to the user." },
   ];
-  return {
-    id: "a2ui-surface-call-1",
-    role: "activity" as const,
-    activityType: "a2ui-surface",
-    content: {
-      a2ui_operations: [
-        { version: "v0.9.1", createSurface: { surfaceId: "choices-call-1", catalogId: "https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json" } },
-        {
-          version: "v0.9.1",
-          updateComponents: {
-            surfaceId: "choices-call-1",
-            components: [
-              ...(allowFreeText ? freeText : []),
-              { id: allowFreeText ? "options" : "root", component: "Row", children: ["choice-0"] },
-              { id: "choice-0", component: "Button", child: "label-0", action: { event: { name: "select_choice", context: { content: label } } } },
-              { id: "label-0", component: "Text", text: label },
-            ],
-          },
-        },
-      ],
-    },
-  };
 }
 
 async function submit(text = "Hello") {
@@ -185,7 +165,7 @@ describe("Rails assistant-ui chat with the real AG-UI runtime", () => {
     expect(screen.queryByText("private validation detail")).toBeNull();
   });
 
-  it("renders A2UI v0.9.1 Row/Button/Text and returns its native action with canonical history", async () => {
+  it("renders an AG-UI picker result and submits its button as one validated user message", async () => {
     const first = stream();
     const second = stream();
     const fetch = vi.fn().mockResolvedValueOnce(first.response).mockResolvedValueOnce(second.response);
@@ -194,32 +174,31 @@ describe("Rails assistant-ui chat with the real AG-UI runtime", () => {
     await submit("Choose a language");
     await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
     const userMessage = JSON.parse(fetch.mock.calls[0]![1].body).messages[0];
-    const surface = choices();
+    const [, result] = choiceHistory();
     await act(async () => {
-      first.send(started(), ...textEvents("Which language?"), {
-        type: "ACTIVITY_SNAPSHOT", messageId: surface.id,
-        activityType: surface.activityType, content: surface.content, replace: true,
-      }, finished());
+      first.send(started(), ...textEvents("Which language?"),
+        { type: "TOOL_CALL_START", toolCallId: "choice-call", toolCallName: "ui--suggest_choices", parentMessageId: "message-2" },
+        { type: "TOOL_CALL_ARGS", toolCallId: "choice-call", delta: result!.content },
+        { type: "TOOL_CALL_END", toolCallId: "choice-call" },
+        { type: "TOOL_CALL_RESULT", toolCallId: "choice-call", messageId: "choice-result", role: "tool",
+          content: result!.content },
+        finished());
       first.close();
     });
 
     const choice = await screen.findByRole("button", { name: "Ruby" });
-    expect(choice.getAttribute("data-aui")).toBe("button");
     expect(screen.getByRole("group", { name: labels.choices })).toBeTruthy();
     await waitFor(() => expect(choice.matches(":disabled")).toBe(false));
     await userEvent.click(choice);
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
     const actionRun = JSON.parse(fetch.mock.calls[1]![1].body);
-    expect(actionRun.forwardedProps.a2uiAction.userAction).toMatchObject({
-      name: "select_choice", surfaceId: "choices-call-1", sourceComponentId: "choice-0",
-      context: { content: "Ruby" }, timestamp: expect.any(String),
-    });
-    expect(actionRun.messages.some((message: { role: string }) => message.role === "activity")).toBe(false);
+    const selection = actionRun.messages.at(-1);
+    expect(selection).toMatchObject({ role: "user", content: "Ruby" });
+    expect(actionRun.forwardedProps.runConfig).toEqual({ choiceToolCallId: "choice-call" });
 
     await act(async () => {
       second.send(started("run-2"), { type: "MESSAGES_SNAPSHOT", messages: [
-        userMessage, { id: "message-2", role: "assistant", content: "Which language?" },
-        { id: "message-3", role: "user", content: "Ruby" },
+        userMessage, ...choiceHistory("Ruby", false, "Which language?", false), selection,
       ] }, ...textEvents("Ruby it is.", "message-4"), finished("run-2"));
       second.close();
     });
@@ -229,15 +208,14 @@ describe("Rails assistant-ui chat with the real AG-UI runtime", () => {
     expect(within(log).getAllByText("Ruby")).toHaveLength(1);
   });
 
-  it("restores unanswered native A2UI choices from persisted activity history", async () => {
+  it("restores an unanswered picker from persisted tool history", async () => {
     vi.stubGlobal("fetch", vi.fn());
     render(<Chat csrfToken="csrf" config={config([
       { id: "user-1", role: "user", content: "Choose" },
-      { id: "assistant-1", role: "assistant", content: "Which language?" },
-      choices(),
+      ...choiceHistory(),
     ])} />);
     expect(await screen.findByRole("button", { name: "Ruby" })).toBeTruthy();
-    expect(screen.queryByRole("textbox", { name: "Or type another answer…" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: labels.choicePlaceholder })).toBeNull();
     expect(screen.getByRole("textbox", { name: labels.placeholder })).toBeTruthy();
   });
 
@@ -247,28 +225,28 @@ describe("Rails assistant-ui chat with the real AG-UI runtime", () => {
     vi.stubGlobal("fetch", fetch);
     const history = [
       { id: "user-1", role: "user" as const, content: "What days work?" },
-      { id: "assistant-1", role: "assistant" as const, content: "Which day?" },
     ];
-    render(<Chat csrfToken="csrf" config={config([...history, choices("Tomorrow", true)])} />);
+    render(<Chat csrfToken="csrf" config={config([...history, ...choiceHistory("Tomorrow", true, "Which day?")])} />);
     const group = await screen.findByRole("group", { name: labels.choices });
-    const field = within(group).getByRole("textbox", { name: "Or type another answer…" });
-    const send = within(group).getByRole("button", { name: "Send reply" });
+    const field = within(group).getByRole("textbox", { name: labels.choicePlaceholder });
+    const send = within(group).getByRole("button", { name: labels.choiceSend });
     const user = userEvent.setup();
     await user.click(send);
     expect(fetch).not.toHaveBeenCalled();
     expect(within(group).getByRole("button", { name: "Tomorrow" })).toBeTruthy();
     expect((screen.getByRole("textbox", { name: labels.placeholder }) as HTMLTextAreaElement).disabled).toBe(false);
-    await user.type(field, "  Saturday morning  ");
-    await user.click(send);
+    await user.type(field, "  Saturday morning  {Enter}");
 
     await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
     const input = JSON.parse(fetch.mock.calls[0]![1].body);
     const message = input.messages.at(-1);
     expect(message).toMatchObject({ role: "user", content: "Saturday morning" });
-    expect(input.forwardedProps).not.toHaveProperty("a2uiAction");
+    expect(input.forwardedProps).not.toHaveProperty("runConfig");
     await act(async () => {
-      events.send(started(input.runId), { type: "MESSAGES_SNAPSHOT", messages: [...history, message] },
-        ...textEvents("I can check Saturday."), finished(input.runId));
+      events.send(started(input.runId), { type: "MESSAGES_SNAPSHOT", messages: [
+        ...history, ...choiceHistory("Tomorrow", true, "Which day?", false), message,
+      ] },
+        ...textEvents("I can check Saturday.", "message-3"), finished(input.runId));
       events.close();
     });
     expect(await screen.findByText("I can check Saturday.")).toBeTruthy();
@@ -313,12 +291,11 @@ describe("Rails assistant-ui chat with the real AG-UI runtime", () => {
     expect((screen.getByLabelText(labels.placeholder) as HTMLTextAreaElement).disabled).toBe(false);
   });
 
-  it("keeps Markdown HTML, unsafe links, and A2UI button text inert", async () => {
+  it("keeps Markdown HTML, unsafe links, and picker button text inert", async () => {
     const malicious = '<img src=x onerror="alert(1)">';
     const { container } = render(<Chat csrfToken="csrf" config={config([
       { id: "user-1", role: "user", content: "Show a choice" },
-      { id: "assistant-1", role: "assistant", content: `<script>alert(1)</script>\n\n${malicious}\n\n[unsafe](javascript:alert(1))` },
-      choices(malicious),
+      ...choiceHistory(malicious, false, `<script>alert(1)</script>\n\n${malicious}\n\n[unsafe](javascript:alert(1))`),
     ])} />);
     expect(await screen.findByRole("button", { name: malicious })).toBeTruthy();
     expect(container.querySelector("script, img, [onerror]")).toBeNull();
@@ -333,8 +310,7 @@ describe("Rails assistant-ui chat with the real AG-UI runtime", () => {
     vi.stubGlobal("fetch", fetch);
     const view = render(<Chat csrfToken="csrf" config={config([
       { id: "user-1", role: "user", content: "Choose" },
-      { id: "assistant-1", role: "assistant", content: "Which language?" },
-      choices(),
+      ...choiceHistory(),
     ])} />);
     await userEvent.click(await screen.findByRole("button", { name: "Ruby" }));
     const alert = await screen.findByRole("alert");
@@ -348,7 +324,7 @@ describe("Rails assistant-ui chat with the real AG-UI runtime", () => {
     await userEvent.click(screen.getByRole("button", { name: "Ruby" }));
     expect(fetch).toHaveBeenCalledOnce();
 
-    // The full reload reads Rails' canonical history, discarding the stale tree.
+    // The full reload reads Rails' canonical history, discarding the stale picker.
     view.unmount();
     render(<Chat csrfToken="csrf" config={config([
       { id: "user-1", role: "user", content: "Choose" },

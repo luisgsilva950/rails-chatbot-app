@@ -10,6 +10,7 @@ import { useEffect } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ChartToolResult } from "./chat_chart";
+import { ChoicePicker, ChoicePickerDisabled } from "./chat_choice_picker";
 import { useLabels, type ChatFailure } from "./chat_labels";
 
 export function ChatThread({ failure, clearError, chatUrl }: {
@@ -31,9 +32,11 @@ export function ChatThread({ failure, clearError, chatUrl }: {
     <ThreadPrimitive.Root className="chat-thread">
       <ThreadPrimitive.Viewport className="chat-log" role="log" aria-live="polite">
         {isEmpty && !isLoading && <p className="chat-empty">{labels.empty}</p>}
-        <ThreadPrimitive.Messages>
-          {({ message }) => message.role === "system" ? null : <ChatMessage />}
-        </ThreadPrimitive.Messages>
+        <ChoicePickerDisabled.Provider value={needsReload}>
+          <ThreadPrimitive.Messages>
+            {({ message }) => message.role === "system" ? null : <ChatMessage />}
+          </ThreadPrimitive.Messages>
+        </ChoicePickerDisabled.Provider>
         {isRunning && (
           <div className="chat-typing" role="status" aria-label={labels.typing}>
             <span className="typing" aria-hidden="true"><span /><span /><span /></span>
@@ -83,7 +86,7 @@ function ChatMessage() {
       <div className="message__bubble" data-markdown={role === "assistant" ? "" : undefined}>
         <MessagePrimitive.Parts components={{
           Text: role === "user" ? PlainText : MarkdownText,
-          tools: { by_name: { "ui--render_chart": ChartToolResult }, Fallback: ToolStatus },
+          tools: { by_name: { "ui--render_chart": ChartToolResult, "ui--suggest_choices": ChoicePicker }, Fallback: ToolStatus },
         }} />
       </div>
     </MessagePrimitive.Root>
