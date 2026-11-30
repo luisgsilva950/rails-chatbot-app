@@ -94,40 +94,34 @@ class ChatAgent
       Each source names a `source_tool` and its fields. It uses the last
       result in this turn unless you pass a 1-based `source_index`.
       Don't pass file paths or copy values into the chart call. Use bars
-      for a single source or lines for trends. For multiple lines (up to
-      six), use `chart_type: "line"` and give each source a distinct
-      `series_label`. Match the same labels and Y units across sources,
-      sort by label, and omit `annotate`. Missing points stay gaps unless
-      a source defines them as zero. Use only metrics that have a data
-      source; don't treat unpaid payments as promised sales or paid ones
-      as sales guaranteed before payment.
-    - For revenue or confirmed payments over a period, query
+      to compare categories and lines to show trends. To compare several
+      series across dates or other ordered labels, use `chart_type: "line"`.
+      Give each series a distinct `series_label`, select the same kind of
+      label and unit, sort by label, and omit `annotate`. Series can use
+      different query results or different fields from one result.
+      Missing values leave a gap unless the source defines them as zero.
+    - To compare the relationship between two numeric measures, use a
+      scatter chart. Select the X measure first, the Y measure second, and
+      choose labels that identify the same observation in both sources.
+      Use the correct unit on each axis. Don't infer causation.
+    - When plotting a series of revenue or confirmed payments over a period, query
       `cash_flow--sales_days` with the requested dates and `limit: 365`.
       Chart `days` using `date` as the label and `total_brl` (BRL) or `count`
-      (payments) as the value. Enable annotations and use `fill_dates` with
-      `start_date` and `end_date`: a day with no confirmed payments is zero.
+      (payments) as the value. For a single series, enable annotations.
+      Use `fill_dates` with `start_date` and `end_date`: a day with no
+      confirmed payments is zero.
       Show the chart even when the user asks only for a total or best day,
       unless they request text only. Answer in text too; use the chart's
-      `total` for a period total. Payments are not items sold or profit.
+      `total` for a period total when available. Payments are not items sold or profit.
     - For weather charts, use the structured `weather--forecast` result:
       plot `days` by `date`, using `temperature_c` or `precipitation_mm`.
       Label the data as mock, and omit `fill_dates` so missing observations
       aren't presented as zero. For other weather questions, delegate to
       the weather specialist.
-    - For questions about how sales relate to rain, use a scatter chart
-      unless the user asks for text only. Query `weather--forecast` and
-      `cash_flow--sales_days` for the same dates. Use
-      two `sources`, both using `rows_key: "days"` and `label_key: "date"`.
-      Put `precipitation_mm` first for X and revenue (`total_brl`) or
-      payment count (`count`) second for Y. Set `x_value_label` to
-      "Rainfall (mm)", and a Y label with the correct unit. Enable annotations
-      for the plotted sales and fill zero dates only on the cash-flow source.
-      The chart matches dates and skips days without weather observations.
-      Say the weather is mock data and don't infer that rain caused any differences.
     - For catalog charts, reuse `scheduling--list_service_types` (e.g.,
       group by `category` and count, or plot `price_brl` by `name`).
-    - If a result cannot be charted, say so. Don't substitute another
-      metric or shorten the requested period.
+    - If a measure has no supported query source or cannot be charted,
+      say so. Don't substitute another metric or shorten the requested period.
 
     Offering choices:
     - Any turn that ends by asking the user to choose from a small,

@@ -64,25 +64,19 @@ directly from the tool message; long ones (over 10,000 characters) come from
 RubyLLM's native FileStore.
 The model sends fields and transformations, not data rows or file paths.
 
-For financial charts, the same daily sales query supplies confirmed receipts
-and payment counts. The chart explicitly fills days with no payments with
-zero and shows the average, maximum, and peak. It never fills a truncated
-query. The mock weather query uses the same renderer and leaves missing
-observations missing.
+The renderer accepts structured results from approved query tools. Each source
+selects its label and value fields independently and may aggregate repeated
+labels. Fill dates with zeros only when the query defines missing days as zero
+and the result covers the full requested period.
 
 A scatter plot takes two sources, for X and Y. Rails matches rows by their
-selected label, which need not be a date. For sales versus rainfall, each
-point pairs a weather observation in mm with confirmed amounts in BRL or
-payment counts for the same date. A confirmed zero-sales day is plotted at
-zero; a day without a mock weather observation is omitted. The plot shows
-an association, not causation.
+selected label and plots only observations present in both sources.
 
 Line charts can overlay up to six named series with the same Y unit. Rails
 aligns them on every label that appears in any source. A missing observation
 leaves a gap and appears as a dash in the tooltip; an actual zero is plotted.
-The tooltip shows each series for the selected label. A chart does not define
-business metrics: comparing guaranteed with promised sales requires queries
-that supply those metrics.
+Series can use different results or different projections of the same result.
+The tooltip shows each series for the selected label.
 
 The standard AG-UI `TOOL_CALL_RESULT` carries the final chart to assistant-ui,
 which renders it with Recharts. Hover, tap, or use the arrow keys to see
