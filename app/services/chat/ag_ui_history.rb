@@ -4,7 +4,7 @@ class Chat::AgUiHistory
   Types = AgUiProtocol::Core::Types
   TOOL_COMPLETION = '{"status":"completed"}'.freeze
   PUBLISHED_TOOL_NAMES = ChatAgent::DEFAULT_TOOLS.filter_map do |tool_class|
-    tool_class.new.name if tool_class.try(:browser_result_payload?)
+    tool_class.tool_name if tool_class.try(:browser_result_payload?)
   end.freeze
 
   def call(chat, serialized: true)
