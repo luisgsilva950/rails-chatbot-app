@@ -1,4 +1,4 @@
-class CashFlow::ChartDataTool < RubyLLM::Tool
+class CashFlow::ChartDataTool < ApplicationTool
   MAX_DAYS = 24
 
   description "Prepares confirmed daily revenue in BRL for a chart. Returns a data_ref; pass it to ui--render_chart in the same turn."

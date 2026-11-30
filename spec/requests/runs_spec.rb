@@ -87,6 +87,9 @@ RSpec.describe "AG-UI runs", type: :request do
 
     expect(response).to have_http_status(:ok)
     events = ag_ui_events(response.body)
+    source = events.find { |event| event["toolCallName"] == "cash_flow--chart_data" }
+    source_result = events.find { |event| event["type"] == "TOOL_CALL_RESULT" && event["toolCallId"] == source.fetch("toolCallId") }
+    expect(source_result.fetch("content")).to eq(Chat::AgUiHistory::TOOL_COMPLETION)
     start = events.find { |event| event["toolCallName"] == "ui--render_chart" }
     result = events.find { |event| event["type"] == "TOOL_CALL_RESULT" && event["toolCallId"] == start.fetch("toolCallId") }
     render_args = events.find { |event| event["type"] == "TOOL_CALL_ARGS" && event["toolCallId"] == start.fetch("toolCallId") }

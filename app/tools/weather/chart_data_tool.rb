@@ -1,4 +1,4 @@
-class Weather::ChartDataTool < RubyLLM::Tool
+class Weather::ChartDataTool < ApplicationTool
   METRICS = {
     "temperature" => { field: :temperature_c, title: "Daily temperature (mock data)", unit: "°C" },
     "precipitation" => { field: :precipitation_mm, title: "Daily precipitation (mock data)", unit: "mm" }
