@@ -1,3 +1,3 @@
 class ApplicationTool < RubyLLM::Tool
-  include BrowserToolResult
+  include PrivateToolResult
 end

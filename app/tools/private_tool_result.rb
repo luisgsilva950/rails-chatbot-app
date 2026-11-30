@@ -1,5 +1,5 @@
 # Browser transport policy only; RubyLLM still receives and persists every result.
-module BrowserToolResult
+module PrivateToolResult
   extend ActiveSupport::Concern
 
   included do
