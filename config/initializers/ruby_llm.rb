@@ -6,7 +6,7 @@ RubyLLM.configure do |config|
   config.log_level      = Rails.logger.level
 end
 
-# RubyLLM 2.1 builds shared Faraday connections through private class methods.
+# RubyLLM builds shared Faraday connections through private class methods.
 # Prepend here to retain metadata-only timing for every provider HTTP attempt.
 RubyLLM::Transport::Connection.singleton_class.prepend(
   Module.new do

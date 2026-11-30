@@ -51,7 +51,7 @@ saved as user messages; some pickers also accept a typed reply. See the
 
 ---
 
-Existing installations: read the [RubyLLM 2.1 migration guide](docs/ruby-llm-upgrade.md)
+Existing installations: read the [RubyLLM upgrade guide](docs/ruby-llm-upgrade.md)
 before upgrading the database.
 
 ## Local setup

@@ -44,12 +44,15 @@ RSpec.describe "AG-UI runs", type: :request do
     expect(response.body).not_to include("event:", '"chunk":', '"done":')
   end
 
-  it "sends only a completion signal to the browser while retaining the full data for the model" do
-    catalog_name = "Backend-only catalog data #{'x' * 12_000}"
+  it "gives the model a preview and stores the full result without sending either to the browser" do
+    catalog_name = "Backend-only catalog data #{'x' * 12_000} stored but not inline"
     create(:service_type, name: catalog_name)
     stub_gemini(gemini_response(calls: [ [ Scheduling::ListServiceTypesTool.new.name, {} ] ]), stream: true)
     model_followup = stub_gemini(gemini_response(text: "I found the service catalog."), stream: true)
-      .with { |request| request.body.include?(catalog_name) }
+      .with do |request|
+        request.body.include?("Backend-only catalog data") && request.body.include?("results/scheduling--list_service_types-") &&
+          !request.body.include?("stored but not inline")
+      end
 
     post_run
 
@@ -62,7 +65,9 @@ RSpec.describe "AG-UI runs", type: :request do
     expect(snapshot.fetch("messages")).to include(
       a_hash_including("id" => result.fetch("messageId"), "toolCallId" => result.fetch("toolCallId"), "content" => result.fetch("content"))
     )
-    expect(JSON.parse(chat.messages.find_by!(role: "tool").content).fetch("rows").first.fetch("name")).to eq(catalog_name)
+    saved = chat.messages.find_by!(role: "tool")
+    file = chat.with_file_store(tools: :read).file_store.read(saved.spilled_path)
+    expect(JSON.parse(file).first.fetch("name")).to eq(catalog_name)
     expect(model_followup).to have_been_requested.once
 
     get chat_path(chat)
@@ -96,7 +101,7 @@ RSpec.describe "AG-UI runs", type: :request do
     result = events.find { |event| event["type"] == "TOOL_CALL_RESULT" && event["toolCallId"] == start.fetch("toolCallId") }
     render_args = events.find { |event| event["type"] == "TOOL_CALL_ARGS" && event["toolCallId"] == start.fetch("toolCallId") }
     expect(JSON.parse(render_args.fetch("delta"))).to match(
-      chart_args.deep_stringify_keys.merge("data_ref" => a_string_matching(/\A[0-9a-f-]{36}\z/))
+      chart_args.deep_stringify_keys.merge("file_path" => a_string_matching(%r{\Aresults/cash_flow--sales_days-[a-zA-Z0-9]+\.json\z}))
     )
     expect(JSON.parse(result.fetch("content"))).to eq(
       "chart_type" => "line", "title" => "Daily revenue", "value_label" => "BRL",
@@ -157,12 +162,39 @@ RSpec.describe "AG-UI runs", type: :request do
     expect(response.body).not_to include("Wash one", "Wash two", "Protection one")
   end
 
+  it "keeps a full-size chart inline and replays it independently of the input file" do
+    args = { start_date: "2026-01-01", end_date: "2026-12-31", limit: 365 }
+    chart_args = { chart_type: "line", title: "Daily revenue", value_label: "BRL", rows_key: "days", label_key: "date",
+      value_key: "total_brl", fill_dates: { start_key: "start_date", end_key: "end_date" } }
+    stub_gemini(
+      gemini_response(calls: [ [ "cash_flow--sales_days", args ] ]),
+      render_chart_response("cash_flow--sales_days", chart_args),
+      gemini_response(text: "No confirmed payments."),
+      stream: true
+    )
+
+    post_run(ag_ui_input(chat, content: "Chart revenue for 2026."))
+
+    events = ag_ui_events(response.body)
+    start = events.find { |event| event["toolCallName"] == "ui--render_chart" }
+    result = events.find { |event| event["type"] == "TOOL_CALL_RESULT" && event["toolCallId"] == start.fetch("toolCallId") }
+    expect(JSON.parse(result.fetch("content")).fetch("points")).to eq(
+      (Date.new(2026, 1, 1)..Date.new(2026, 12, 31)).map { |day| { "label" => day.iso8601, "value" => 0 } }
+    )
+    source = chat.messages.where(role: "tool").order(:id).first
+    chat.with_file_store(tools: :read).file_store.delete(source.spilled_path)
+    expect(Chat::AgUiHistory.new.call(chat)).to include(
+      a_hash_including("toolCallId" => start.fetch("toolCallId"), "content" => result.fetch("content"))
+    )
+  end
+
   def render_chart_response(source, chart_args)
     lambda do |request|
       parts = JSON.parse(request.body).fetch("contents").flat_map { |message| message.fetch("parts") }
       response = parts.filter_map { |part| part["functionResponse"] }.find { |part| part["name"] == source }
-      result = JSON.parse(response.dig("response", "content", 0, "text"))
-      gemini_response(calls: [ [ "ui--render_chart", chart_args.merge(data_ref: result.fetch("data_ref")) ] ])
+      text = response.fetch("response").fetch("content").map { |part| part.fetch("text") }.join("\n\n")
+      message = RubyLLM::Message.new(role: :tool, content: text, tool_call_id: source)
+      gemini_response(calls: [ [ "ui--render_chart", chart_args.merge(file_path: message.spilled_path) ] ])
     end
   end
 

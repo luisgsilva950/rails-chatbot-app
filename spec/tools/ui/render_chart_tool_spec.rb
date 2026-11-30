@@ -1,19 +1,20 @@
 require "rails_helper"
 
 RSpec.describe Ui::RenderChartTool do
-  subject(:tool) { described_class.new(datasets: datasets) }
+  subject(:tool) { described_class.new(file_store: store) }
 
-  let(:datasets) { Ui::ChartDatasets.new }
+  let(:store) { RubyLLM::FileStore::Memory.new }
+  let(:file_path) { "results/query-test.json" }
   let(:options) { { chart_type: "bar", title: "Catalog prices", value_label: "BRL", label_key: "group", value_key: "price" } }
 
   def render_rows(data, **changes)
-    result = data.is_a?(Array) ? { rows: data } : data
-    tool.execute(**options.merge(data_ref: datasets.add(result), **changes))
+    store.write(file_path, data.to_json)
+    tool.execute(**options.merge(file_path: file_path, **changes))
   end
 
   it "exposes a reference and transform, not model-supplied points" do
     properties = tool.parameters_schema.fetch("properties")
-    expect(properties.keys).to include("data_ref", "label_key", "aggregation", "order", "fill_dates")
+    expect(properties.keys).to include("file_path", "label_key", "aggregation", "order", "fill_dates")
     expect(properties).not_to have_key("points")
     expect(properties.dig("fill_dates", "properties").keys).to contain_exactly("start_key", "end_key")
   end
@@ -32,11 +33,20 @@ RSpec.describe Ui::RenderChartTool do
     )
   end
 
-  it "rejects references from another turn and invalid chart presentation" do
-    ref = Ui::ChartDatasets.new.add([ { group: "Wash", price: 10 } ])
-    expect(tool.execute(**options, data_ref: ref)).to eq(error: "Chart data not found. Query it again in this turn.")
-    expect(tool.execute(**options.merge(chart_type: "pie"), data_ref: ref)).to eq(error: "Choose a bar or line chart.")
-    expect(tool.execute(**options.merge(title: ""), data_ref: ref)).to eq(error: "Choose a chart title and unit.")
+  it "rejects files from another chat and invalid chart presentation" do
+    other_chat = Chat.create!.with_file_store
+    other_chat.file_store.write(file_path, "[]")
+    chat = Chat.create!.with_file_store
+    renderer = described_class.new(file_store: chat.file_store)
+    expect(renderer.execute(**options, file_path: file_path)).to eq(error: "Chart data file not found. Run the query again.")
+    expect(tool.execute(**options, file_path: "../query-test.json")).to eq(error: "Choose a JSON query result from the chat's files.")
+    expect(tool.execute(**options.merge(chart_type: "pie"), file_path: file_path)).to eq(error: "Choose a bar or line chart.")
+    expect(tool.execute(**options.merge(title: ""), file_path: file_path)).to eq(error: "Choose a chart title and unit.")
+  end
+
+  it "reports invalid JSON without rendering misleading data" do
+    store.write(file_path, "not JSON")
+    expect(tool.execute(**options, file_path: file_path)).to eq(error: "The chart data file is not valid JSON.")
   end
 
   it "rejects invalid records and plans instead of making up or dropping points" do

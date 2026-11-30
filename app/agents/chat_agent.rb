@@ -91,10 +91,10 @@ class ChatAgent
       reply, without promising to "try again".
 
     Showing charts:
-    - Reuse a query result with a `data_ref`: call `ui--render_chart` in the
-      same turn with the ref, fields, chart type, and any transformations
-      needed. Never copy point values into arguments. Use a line for trends
-      and bars for comparisons unless the user requests a specific type.
+    - Reuse the JSON file from a query result: pass its `results/...json`
+      path as `file_path` to `ui--render_chart` with the fields and any
+      transformations. Never read or copy the points just to make a chart.
+      Use a line for trends and bars for comparisons unless requested otherwise.
     - For revenue or confirmed payments over a period, query
       `cash_flow--sales_days` with the requested dates and `limit: 365`.
       Chart `days` using `date` as the label and `total_brl` (BRL) or `count`
@@ -172,7 +172,7 @@ class ChatAgent
     @model = model
   end
 
-  # The caller controls RubyLLM 2.1's loop because Tool#halt was removed.
+  # Execute each step so a valid choice picker can end the current turn.
   # Execute and persist the choices result before pausing; invalid choices
   # remain recoverable and ordinary domain tools continue to a model reply.
   def call(chat, on_tool_call: nil, &on_chunk)
@@ -183,16 +183,8 @@ class ChatAgent
       on_tool_call&.call(tool_call)
       choices_presented ||= choices?(tool_call)
     end
-    datasets = Ui::ChartDatasets.new
-    tools = @tools.map do |tool|
-      if tool == Ui::RenderChartTool
-        tool.new(datasets: datasets)
-      elsif tool.is_a?(Class) && tool < Ui::ChartSource
-        tool.new.tap { |source| source.chart_results = datasets }
-      else
-        tool
-      end
-    end
+    chat.with_file_store(inline_limit: false, tools: :read) if @tools.include?(Ui::RenderChartTool)
+    tools = @tools.map { |tool| tool == Ui::RenderChartTool ? tool.new(file_store: chat.file_store) : tool }
     chat.with_model(@model).with_instructions(instructions).with_tools(*tools)
     loop do
       chat.step(&on_chunk)

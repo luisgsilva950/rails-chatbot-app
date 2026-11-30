@@ -57,10 +57,10 @@ is user input, not permission to execute an arbitrary tool or mutation.
 
 ## Inline charts
 
-Eligible query tools expose a turn-local `data_ref` alongside their normal
-structured result. `ui--render_chart` reads the original result on the server:
-the model chooses fields, optional grouping and aggregation, order, and
-annotations without copying any rows. There are no separate chart-data tools.
+RubyLLM 2.2 saves chartable query results as JSON in the chat's FileStore
+backed by Active Storage. The model has read-only file tools and receives a
+preview and the `results/...json` path. `ui--render_chart` opens the file on
+the server and transforms the selected fields without the model copying rows.
 
 For financial charts, the same daily sales query supplies confirmed receipts
 and payment counts. The chart explicitly fills days with no payments with

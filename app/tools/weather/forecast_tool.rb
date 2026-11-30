@@ -1,5 +1,5 @@
 class Weather::ForecastTool < ApplicationTool
-  include Ui::ChartSource
+  inline_limit 1
 
   description "Looks up (mocked) weather data for a date or range, including past, present, and future dates. Returns condition, temperature, and precipitation per day. Also use for historical questions, e.g. 'how was the weather over the last 30 days?'."
 
