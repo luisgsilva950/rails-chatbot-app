@@ -13,7 +13,7 @@
   "dependencies": {
     "@ag-ui/client": "1.0.5",
     "@assistant-ui/react": "0.15.38",
-    "@assistant-ui/react-ag-ui": "0.1.13",
+    "@assistant-ui/react-ag-ui": "0.1.15",
     "@hotwired/turbo-rails": "8.0.23",
     "react": "19.3.1",
     "react-dom": "19.3.1",
